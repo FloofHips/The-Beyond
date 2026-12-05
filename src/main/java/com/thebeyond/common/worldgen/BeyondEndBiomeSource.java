@@ -10,6 +10,7 @@ import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.*;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.thebeyond.TheBeyond;
+import com.thebeyond.common.registry.BeyondTags;
 import com.thebeyond.util.VoronoiNoise;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
@@ -118,6 +119,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                             .forGetter(source -> source.landRateVoidBiomeList),
                     LENIENT_BIOME.fieldOf("center_biome").forGetter(source -> source.centerBiome),
                     LENIENT_BIOME.fieldOf("bottom_biome").forGetter(source -> source.bottomBiome),
+                    LENIENT_BIOME.optionalFieldOf("farlands_bottom_biome").forGetter(source -> source.farlandsBottomBiome),
                     BeyondTerrainParams.FULL_CODEC.optionalFieldOf("terrain_params", BeyondTerrainParams.DEFAULTS)
                             .forGetter(source -> source.terrainParams)
             ).apply(instance, BeyondEndBiomeSource::new)
@@ -135,6 +137,9 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
     private final List<Holder<Biome>> landRateVoidBiomeList;
     private final Holder<Biome> centerBiome;
     private final Holder<Biome> bottomBiome;
+    private final Optional<Holder<Biome>> farlandsBottomBiome;
+    private volatile Holder<Biome> activeBottom;
+    private volatile Holder<Biome> activeFarlandsBottom;
     /** Effective values live in {@link BeyondEndChunkGenerator#activeTerrainParams}, written by this constructor. */
     private final BeyondTerrainParams terrainParams;
     private Set<Holder<Biome>> allBiomes;
@@ -156,6 +161,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                                 List<Holder<Biome>> innerVoidBiomes,
                                 List<Holder<Biome>> landRateVoidBiomes,
                                 Holder<Biome> centerBiome, Holder<Biome> bottomBiome,
+                                Optional<Holder<Biome>> farlandsBottomBiome,
                                 BeyondTerrainParams terrainParams) {
         super();
         this.taintedEndBiomeList = new ArrayList<>(taintedEndBiomes.stream()
@@ -171,6 +177,9 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         this.landRateVoidBiomeList = landRateVoidBiomes;
         this.centerBiome = centerBiome;
         this.bottomBiome = bottomBiome;
+        this.farlandsBottomBiome = farlandsBottomBiome;
+        this.activeBottom = bottomBiome;
+        this.activeFarlandsBottom = farlandsBottomBiome.orElse(null);
         this.terrainParams = terrainParams;
 
         this.farlandsGateActive = farlandsZBoundary.isPresent() && !farlandsBiomeList.isEmpty();
@@ -183,6 +192,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                 .addAll(landRateVoidBiomeList)
                 .add(centerBiome)
                 .add(bottomBiome)
+                .addAll(farlandsBottomBiome.stream().toList())
                 .build();
 
         // Published here (not lazily) so misconfigured terrain_params fail at world-load, not mid-generation.
@@ -245,6 +255,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                 .addAll(landRateVoidBiomeList)
                 .add(centerBiome)
                 .add(bottomBiome)
+                .addAll(farlandsBottomBiome.stream().toList())
                 .build();
 
         Set<Holder<Biome>> finalBiomes = allBiomes;
@@ -270,8 +281,10 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
             return centerBiome;
 
         int dimMinY = BeyondTerrainState.getDimMinY();
-        if (blockY < dimMinY + 10)
-            return bottomBiome;
+        if (blockY < dimMinY + 10) {
+            Holder<Biome> bottom = bottomBiomeAt(blockZ);
+            if (bottom != null) return bottom;
+        }
 
         if (BeyondEndChunkGenerator.biomeSimplexNoise == null) return centerBiome;
 
@@ -306,6 +319,15 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         if (solidPool.isEmpty()) return centerBiome;
         int solid_index = selectBiome(blockX, blockY, blockZ, solidPool);
         return solidPool.get(solid_index);
+    }
+
+    private Holder<Biome> bottomBiomeAt(int blockZ) {
+        return farlandsGateActive && blockZ < farlandsZBoundary.get() ? activeFarlandsBottom : activeBottom;
+    }
+
+    public boolean hasAuroraciteFloor(int blockX, int blockZ) {
+        Holder<Biome> bottom = bottomBiomeAt(blockZ);
+        return bottom != null && bottom.is(BeyondTags.HAS_AURORACITE_FLOOR);
     }
 
     private int selectBiome(int x, int y, int z, List<Holder<Biome>> biomePool) {
@@ -351,16 +373,35 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
     public int disableBiomes(Collection<ResourceKey<Biome>> keys) {
         Set<ResourceKey<Biome>> pooled = Stream.of(taintedEndBiomeList, farlandsBiomeList, outerVoidBiomeList, innerVoidBiomeList)
                 .flatMap(List::stream).flatMap(h -> h.unwrapKey().stream()).collect(Collectors.toSet());
+        Set<ResourceKey<Biome>> bottoms = Stream.concat(Stream.of(bottomBiome), farlandsBottomBiome.stream())
+                .flatMap(h -> h.unwrapKey().stream()).collect(Collectors.toSet());
         int added = 0;
         for (ResourceKey<Biome> key : keys) {
-            if (pooled.contains(key)) {
-                if (disabledBiomes.add(key)) added++;
-            } else if (key.equals(centerBiome.unwrapKey().orElse(null)) || key.equals(bottomBiome.unwrapKey().orElse(null))) {
-                TheBeyond.LOGGER.warn("[TheBeyond] {} is the End's center or bottom biome and cannot be disabled", key.location());
+            if (pooled.contains(key) || bottoms.contains(key)) {
+                if (!disabledBiomes.add(key)) continue;
+                added++;
+                if (bottoms.contains(key)) {
+                    TheBeyond.LOGGER.warn("[TheBeyond] Bottom biome {} disabled: no auroracite floor under it, and none of its structures or mobs",
+                            key.location());
+                }
+            } else if (key.equals(centerBiome.unwrapKey().orElse(null))) {
+                TheBeyond.LOGGER.warn("[TheBeyond] {} is the End's center biome and cannot be disabled", key.location());
             }
         }
+        activeBottom = isDisabled(bottomBiome) ? null : bottomBiome;
+        activeFarlandsBottom = farlandsBottomBiome.filter(b -> !isDisabled(b)).orElse(null);
         rebuildPoolMasks();
         return added;
+    }
+
+    /** Turns off the biomes a datapack lists in the_beyond:disabled_biomes, read at server start only (a /reload skips it). */
+    public static int disableTagged(BiomeSource source, Optional<? extends HolderSet<Biome>> listed) {
+        if (!(source instanceof BeyondEndBiomeSource beyond) || listed.isEmpty() || listed.get().size() == 0) return 0;
+        List<ResourceKey<Biome>> keys = listed.get().stream().flatMap(h -> h.unwrapKey().stream()).toList();
+        int off = beyond.disableBiomes(keys);
+        TheBeyond.LOGGER.warn("[TheBeyond] {} turned off {} of {} End biome(s), progression may break: {}",
+                BeyondTags.DISABLED_BIOMES.location(), off, keys.size(), keys.stream().map(ResourceKey::location).toList());
+        return off;
     }
 
     private void rebuildPoolMasks() {

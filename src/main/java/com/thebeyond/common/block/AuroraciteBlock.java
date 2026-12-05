@@ -1,6 +1,5 @@
 package com.thebeyond.common.block;
 
-import com.thebeyond.common.entity.AbyssalNomadEntity;
 import com.thebeyond.common.registry.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -45,7 +44,7 @@ public class AuroraciteBlock extends Block {
     }
 
     public static boolean canEntityWalkOn(Entity entity) {
-        if (entity instanceof AbyssalNomadEntity) {
+        if (entity.getType().is(BeyondTags.AURORACITE_WALKABLE_MOBS)) {
             return true;
         } else {
             return entity instanceof LivingEntity && (((LivingEntity) entity).getItemBySlot(EquipmentSlot.FEET).is(BeyondItems.PATHFINDER_BOOTS.get()) || ((LivingEntity) entity).hasEffect(BeyondEffects.NOMADS_BLESSING));

@@ -3,9 +3,11 @@ package com.thebeyond.common.worldgen.features;
 import com.mojang.serialization.Codec;
 import com.thebeyond.TheBeyond;
 import com.thebeyond.common.registry.BeyondBlocks;
+import com.thebeyond.common.worldgen.AuroraciteFloor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
@@ -58,6 +60,7 @@ public class AuroraciteLayerFeature extends Feature<NoneFeatureConfiguration> {
         }
         int chunkX = origin.getX() & ~15; // align to chunk
         int chunkZ = origin.getZ() & ~15;
+        BiomeSource source = context.chunkGenerator().getBiomeSource();
         BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         boolean placed = false;
 
@@ -67,7 +70,7 @@ public class AuroraciteLayerFeature extends Feature<NoneFeatureConfiguration> {
                 int globalZ = chunkZ + z;
 
                 double auroraNoise = simplex.getValue(globalX * 0.1, globalZ * 0.1);
-                if (auroraNoise > 0.0) {
+                if (auroraNoise > 0.0 && AuroraciteFloor.at(source, globalX, globalZ)) {
                     level.setBlock(mutable.set(globalX, minY, globalZ), BeyondBlocks.AURORACITE.get().defaultBlockState(), 2);
                     level.setBlock(mutable.set(globalX, minY + 1, globalZ), BeyondBlocks.AURORACITE.get().defaultBlockState(), 2);
                     placed = true;

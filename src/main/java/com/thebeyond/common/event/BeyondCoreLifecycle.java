@@ -4,6 +4,8 @@ import com.thebeyond.TheBeyond;
 import com.thebeyond.api.event.BeyondServerLifecycleEvent;
 import com.thebeyond.api.worldgen.BeyondTerrainState;
 import com.thebeyond.common.item.AnchorLeggingsItem;
+import com.thebeyond.common.registry.BeyondTags;
+import com.thebeyond.common.worldgen.AuroraciteFloor;
 import com.thebeyond.common.worldgen.BeyondEndBiomeSource;
 import com.thebeyond.common.worldgen.BeyondEndChunkGenerator;
 import com.thebeyond.common.worldgen.BiomeCellScale;
@@ -12,6 +14,7 @@ import com.thebeyond.common.worldgen.features.AuroraciteLayerFeature;
 import com.thebeyond.internal.worldgen.BeyondTerrainStateInternal;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -45,10 +48,19 @@ public final class BeyondCoreLifecycle {
         try {
             NeoForge.EVENT_BUS.post(new BeyondServerLifecycleEvent.AboutToStart(
                     event.getServer(), BeyondTerrainState.isActive()));
+            // after the event, so the tag can also turn off biomes that addons add during it
+            applyDisabledBiomesTag(event.getServer());
             com.thebeyond.common.worldgen.AutoHostWarmUp.run(event.getServer());
         } finally {
             com.thebeyond.api.worldgen.BeyondForeignStructureProfiles.warming(false);
         }
+    }
+
+    private static void applyDisabledBiomesTag(MinecraftServer server) {
+        LevelStem endStem = server.registryAccess().registryOrThrow(Registries.LEVEL_STEM).get(LevelStem.END);
+        if (endStem == null) return;
+        BeyondEndBiomeSource.disableTagged(endStem.generator().getBiomeSource(),
+                server.registryAccess().registryOrThrow(Registries.BIOME).getTag(BeyondTags.DISABLED_BIOMES));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -72,6 +84,7 @@ public final class BeyondCoreLifecycle {
         com.thebeyond.common.worldgen.StructureReadings.reset();
         AuroraciteLayerFeature.resetNoise();
         AuroraciteLayerDTFeature.reset();
+        AuroraciteFloor.reset();
         AnchorLeggingsItem.clearCreativeTracking();
     }
 }
