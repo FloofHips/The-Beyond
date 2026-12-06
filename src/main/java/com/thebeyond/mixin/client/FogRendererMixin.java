@@ -75,7 +75,6 @@ public class FogRendererMixin {
             RenderSystem.setShaderFogStart(Mth.lerp(ModClientEvents.bossFog,15 * finalFog * theBeyond$fogNearAddon,0));
             RenderSystem.setShaderFogEnd(Mth.lerp(ModClientEvents.bossFog,fogEnd,90));
 
-
             FluidState state = camera.getEntity().level().getFluidState(camera.getBlockPosition());
             if (camera.getPosition().y < (double) ((float) camera.getBlockPosition().getY() + state.getHeight(camera.getEntity().level(), camera.getBlockPosition())))
                 IClientFluidTypeExtensions.of(state).modifyFogRender(camera, fogMode, distance/16, partialTick, 0, 10, FogShape.SPHERE);

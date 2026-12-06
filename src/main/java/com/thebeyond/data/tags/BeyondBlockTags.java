@@ -170,6 +170,8 @@ public class BeyondBlockTags extends BlockTagsProvider {
                 .addTag(Tags.Blocks.ORES_NETHERITE_SCRAP)
                 .addTag(BeyondTags.BRITTLE_METAL_BLOCKS)
                 .add(Blocks.NETHERITE_BLOCK)
+                .add(Blocks.CAULDRON)
+                .add(Blocks.IRON_BARS)
                 .add(Blocks.BELL)
                 .add(Blocks.CHISELED_COPPER)
                 .add(Blocks.CUT_COPPER)

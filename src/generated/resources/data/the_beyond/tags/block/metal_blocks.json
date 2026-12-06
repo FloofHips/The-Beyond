@@ -21,6 +21,8 @@
     "#c:ores/netherite_scrap",
     "#the_beyond:brittle_metal_blocks",
     "minecraft:netherite_block",
+    "minecraft:cauldron",
+    "minecraft:iron_bars",
     "minecraft:bell",
     "minecraft:chiseled_copper",
     "minecraft:cut_copper",

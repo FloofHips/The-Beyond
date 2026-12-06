@@ -13,3 +13,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+ADDENDUM: LANG FILES
+
+this ARR license does NOT apply to files located in the
+following directories:
+
+    1. src/main/resources/assets/the_beyond/lang/
+    2. src/main/resources/data/the_beyond/lang/
+
+Those files are licensed separately under the terms set out in the
+TRANSLATION_LICENSE.txt file in the root of this repository.
+All other files in this repository remain subject to the ARR terms
+above.

@@ -350,26 +350,6 @@ public class ModClientEvents {
         event.register(ResourceLocation.withDefaultNamespace("the_end"), effects);
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
-    public static void onRenderFog(ViewportEvent.RenderFog event) {
-        Entity cameraEntity = event.getCamera().getEntity();
-        if (cameraEntity == null) return;
-        // enableCustomFog off leaves the vanilla End fog unchanged, the same gate as FogRendererMixin
-        if (cameraEntity.level().dimension() == Level.END && BeyondConfig.ENABLE_CUSTOM_FOG.get()) {
-            event.setCanceled(true);
-            event.setFogShape(FogShape.SPHERE);
-
-            float finalFog = finalEffectFog(event.getCamera());
-
-            float y = (float) cameraEntity.position().y;
-            // Floor at 30 keeps it valid at negative Y (Enderscape lowers End min to y=-64).
-
-            float fogEnd = Math.max((y*2 + 30) * finalFog, 30 * finalFog);
-            event.setFarPlaneDistance(fogEnd);
-            event.setNearPlaneDistance(Mth.lerp(bossFog,15 * finalFog,0));
-       }
-    }
-
     public static float finalEffectFog(Camera camera) {
         int type = doesMobEffectBlockSky(camera);
         if (type == 0) {

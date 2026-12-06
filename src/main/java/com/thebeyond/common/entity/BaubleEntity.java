@@ -74,7 +74,6 @@ public class BaubleEntity extends LivingBlock {
     };
     public BaubleEntity(EntityType<? extends Mob> type, Level level) {
         super(type, level);
-        this.setPersistenceRequired();
     }
     public static AttributeSupplier.Builder createAttributes() {
         return Monster.createMonsterAttributes().add(Attributes.MOVEMENT_SPEED, 0.2);
@@ -150,6 +149,7 @@ public class BaubleEntity extends LivingBlock {
         seekingFusion = true;
         AABB detectionBox = this.makeBoundingBox().inflate(20);
         List<BaubleEntity> entities = level().getEntitiesOfClass(BaubleEntity.class, detectionBox);
+        this.setPersistenceRequired();
 
         for (BaubleEntity bauble : entities) {
             if (bauble == this) continue;

@@ -62,7 +62,7 @@ public class BeyondBlocks {
     );
     public static final DeferredBlock<GellidVoidBlock> GELLID_VOID = registerBlockWithoutItem("gellid_void_block",
             () -> new GellidVoidBlock(BeyondFluids.GELLID_VOID_FLOWING.get(), BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_PINK)
+                    .mapColor(MapColor.COLOR_PURPLE)
                     .forceSolidOff()
                     .noCollission()
                     .noOcclusion()
@@ -219,24 +219,24 @@ public class BeyondBlocks {
     //PeerLands
     public static final DeferredBlock<Block> OBIROOT_SPROUT = registerBlock("obiroot_sprout",
               () -> new ObirootSproutBlock(BlockBehaviour.Properties.of()
-                      .mapColor(MapColor.COLOR_GRAY)
+                      .mapColor(MapColor.WARPED_STEM)
                       .sound(SoundType.NETHER_WOOD))
     );
     public static final DeferredBlock<Block> OBIROOT = registerBlock("obiroot",
             () -> new ParanoiaBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_GRAY)
+                    .mapColor(MapColor.WARPED_STEM)
                     .strength(2.0F, 2.0F)
                     .sound(SoundType.NETHER_WOOD))
     );
     public static final DeferredBlock<Block> PEEPING_OBIROOT = registerBlock("peeping_obiroot",
             () -> new ParanoiaBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_GRAY)
+                    .mapColor(MapColor.WARPED_STEM)
                     .strength(2.0F, 2.0F)
                     .sound(SoundType.NETHER_WOOD))
     );
     public static final DeferredBlock<Block> OBIROOT_ARM = registerBlock("obiroot_arm",
             () -> new BranchBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_GRAY)
+                    .mapColor(MapColor.WARPED_STEM)
                     .strength(1.0F, 1.0F)
                     .sound(SoundType.NETHER_WOOD))
     );
@@ -277,13 +277,13 @@ public class BeyondBlocks {
 
     public static final DeferredBlock<Block> ZYMOTE = registerBlock("zymote",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .mapColor(MapColor.WARPED_STEM)
                     .strength(0.3F, 0.0F)
                     .sound(SoundType.NYLIUM))
     );
     public static final DeferredBlock<Block> REACHING_ZYMOTE = registerBlock("reaching_zymote",
             () -> new FloorGrowthBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .mapColor(MapColor.WARPED_STEM)
                     .replaceable()
                     .noCollission()
                     .instabreak()
@@ -293,7 +293,7 @@ public class BeyondBlocks {
     );
     public static final DeferredBlock<Block> CREEPING_ZYMOTE = registerBlock("creeping_zymote",
             () -> new GlowLichenBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .mapColor(MapColor.WARPED_STEM)
                     .replaceable()
                     .noCollission()
                     .instabreak()
@@ -383,7 +383,7 @@ public class BeyondBlocks {
             BlockBehaviour.Properties.ofFullCopy(BRITTLE_METAL_BLOCK.get()).noOcclusion().pushReaction(PushReaction.DESTROY)));
 
     public static final DeferredBlock<Block> PROJECTOR = registerBlock("projector", () -> new ProjectorBlock(BlockBehaviour.Properties.of()
-            .mapColor(MapColor.TERRACOTTA_WHITE)
+            .mapColor(MapColor.TERRACOTTA_PURPLE)
             .strength(1.5F)
             .noOcclusion()
             .sound(SoundType.METAL)));
@@ -410,7 +410,7 @@ public class BeyondBlocks {
     );
     public static final DeferredBlock<Block> NACRE = registerBlock("nacre",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.WARPED_WART_BLOCK)
+                    .mapColor(MapColor.WARPED_NYLIUM)
                     .strength(1.0F, 2.0F)
                     .sound(BeyondSoundTypes.NACRE)) {
 
@@ -423,7 +423,7 @@ public class BeyondBlocks {
     );
     public static final DeferredBlock<Block> RAKED_NACRE = registerBlock("raked_nacre",
             () -> new RakedNacreBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.WARPED_WART_BLOCK)
+                    .mapColor(MapColor.WARPED_NYLIUM)
                     .strength(1.0F, 2.0F)
                     .sound(BeyondSoundTypes.NACRE))
     );
@@ -473,7 +473,7 @@ public class BeyondBlocks {
     );
     public static final DeferredBlock<Block> PEARL = registerBlock("pearl",
             () -> new WhistlingBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .mapColor(MapColor.WOOL)
                     .strength(0.5F, 0.0F)
                     .sound(BeyondSoundTypes.PEARL)));
     public static final DeferredBlock<Block> PEARL_STAIRS = registerBlock("pearl_stairs", () -> new StairBlock(
@@ -486,7 +486,7 @@ public class BeyondBlocks {
 
     public static final DeferredBlock<Block> PEARL_BRICKS = registerBlock("pearl_bricks",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .mapColor(MapColor.WOOL)
                     .strength(0.6F, 0.1F)
                     .sound(BeyondSoundTypes.PEARL)));
     public static final DeferredBlock<Block> PEARL_BRICK_STAIRS = registerBlock("pearl_brick_stairs", () -> new StairBlock(
@@ -499,12 +499,12 @@ public class BeyondBlocks {
 
     public static final DeferredBlock<Block> COBBLED_PEARL = registerBlock("cobbled_pearl",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .mapColor(MapColor.WOOL)
                     .strength(0.6F, 0.1F)
                     .sound(BeyondSoundTypes.PEARL)));
     public static final DeferredBlock<Block> COBBLED_PEARL_BRICKS = registerBlock("cobbled_pearl_bricks",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .mapColor(MapColor.WOOL)
                     .strength(0.6F, 0.1F)
                     .sound(BeyondSoundTypes.PEARL_HIGH)));
     public static final DeferredBlock<Block> COBBLED_PEARL_BRICK_STAIRS = registerBlock("cobbled_pearl_brick_stairs", () -> new StairBlock(
@@ -517,19 +517,19 @@ public class BeyondBlocks {
 
     public static final DeferredBlock<Block> MIRROR = registerBlock("mirror",
             () -> new MirrorBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .mapColor(MapColor.WOOL)
                     .sound(BeyondSoundTypes.MIRROR_PEARL)
                     .strength(1.0F, 0.1F)
                     .noOcclusion()));
     public static final DeferredBlock<Block> ORNATE_MIRROR = registerBlock("ornate_mirror",
             () -> new MirrorBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .mapColor(MapColor.WOOL)
                     .sound(BeyondSoundTypes.MIRROR_PEARL)
                     .strength(1.0F, 0.1F)
                     .noOcclusion()));
     public static final DeferredBlock<Block> PEARL_CHIMES = registerBlock("pearl_chimes",
             () -> new PearlChimesBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .mapColor(MapColor.WOOL)
                     .sound(BeyondSoundTypes.PEARL_HIGH)
                     .noCollission()
                     .strength(1.0F, 0.1F)
@@ -538,12 +538,12 @@ public class BeyondBlocks {
     //Chestral Hollows
     public static final DeferredBlock<Block> VILET = registerBlock("vilet",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_PURPLE)
+                    .mapColor(MapColor.TERRACOTTA_PINK)
                     .strength(0.3F, 0.0F)
                     .sound(SoundType.FUNGUS)));
     public static final DeferredBlock<Block> VILE_GROWTH = registerBlock("vile_growth",
             () -> new FloorGrowthBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_PURPLE)
+                    .mapColor(MapColor.TERRACOTTA_PINK)
                     .replaceable()
                     .noCollission()
                     .instabreak()
@@ -554,17 +554,17 @@ public class BeyondBlocks {
                     .sound(SoundType.FUNGUS)));
     public static final DeferredBlock<Block> PERKA_STALK = registerBlock("perka_stalk",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_PURPLE)
+                    .mapColor(MapColor.TERRACOTTA_PURPLE)
                     .strength(1.5F, 0.3F)
                     .sound(SoundType.BONE_BLOCK)));
     public static final DeferredBlock<Block> PERKA_STALK_MOUTH = registerBlock("perka_stalk_mouth",
             () -> new PerkaStalkMouthBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_PURPLE)
+                    .mapColor(MapColor.TERRACOTTA_PURPLE)
                     .strength(2F, 0.5F)
                     .sound(SoundType.BONE_BLOCK)));
     public static final DeferredBlock<Block> COIL_VERTEBRAE = registerBlock("coil_vertebrae",
             () -> new CoilVertebraeBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_PURPLE)
+                    .mapColor(MapColor.TERRACOTTA_PURPLE)
                     .strength(2F, 0.5F)
                     .sound(SoundType.BONE_BLOCK)));
 
