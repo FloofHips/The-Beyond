@@ -22,6 +22,9 @@ public class BeyondConfig {
     public static ModConfigSpec.BooleanValue DROP_TOTEM_OF_RESPITE;
     public static ModConfigSpec.IntValue OCARINA_MAX_TRINKETS;
     public static ModConfigSpec.BooleanValue ENADRAKES_RESPECT_MOB_GRIEFING;
+    public static ModConfigSpec.IntValue ENADRAKE_REST_MIN_TICKS;
+    public static ModConfigSpec.IntValue ENADRAKE_REST_MAX_TICKS;
+    public static final int ENADRAKE_REST_LIMIT = 72000;
 
     public static ModConfigSpec.BooleanValue DEAFENING_DISENGAGE;
     public static ModConfigSpec.IntValue DEAFENING_LOCAL_CAP;
@@ -125,6 +128,13 @@ public class BeyondConfig {
         ENADRAKES_RESPECT_MOB_GRIEFING = COMMON_BUILDER
                 .comment("Enadrakes follow mobGriefing like vanilla mobs: with it off they stop taking items, planting, harvesting and building refuges")
                 .define("EnadrakesRespectMobGriefing", false);
+
+        ENADRAKE_REST_MIN_TICKS = COMMON_BUILDER
+                .comment("Shortest rest, in ticks, an enadrake takes after harvesting, planting or feeding a hut")
+                .defineInRange("EnadrakeRestMinTicks", 4800, 0, ENADRAKE_REST_LIMIT);
+        ENADRAKE_REST_MAX_TICKS = COMMON_BUILDER
+                .comment("Longest rest, in ticks. Each rest is drawn between the shortest and this")
+                .defineInRange("EnadrakeRestMaxTicks", 7200, 0, ENADRAKE_REST_LIMIT);
         COMMON_BUILDER.pop();
 
         COMMON_BUILDER.comment("End world generation").push("worldgen");

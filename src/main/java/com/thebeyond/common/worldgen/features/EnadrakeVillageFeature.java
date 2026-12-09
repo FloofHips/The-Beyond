@@ -73,8 +73,9 @@ public class EnadrakeVillageFeature extends Feature<NoneFeatureConfiguration> {
 
                         level.setBlock(pos, states[j], Block.UPDATE_ALL);
 
-                        if (level.getBlockEntity(pos) instanceof EnadrakeHutBlockEntity be && level.getRandom().nextBoolean()) {
-                            be.setPregnant();
+                        if (level.getBlockEntity(pos) instanceof EnadrakeHutBlockEntity be) {
+                            be.village.setNative(origin.below().asLong());
+                            if (level.getRandom().nextBoolean()) be.setPregnant();
                         }
                     } else break;
                 }

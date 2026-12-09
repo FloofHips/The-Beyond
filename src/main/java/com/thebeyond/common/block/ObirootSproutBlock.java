@@ -5,6 +5,7 @@ import com.thebeyond.common.registry.BeyondConfigFeatures;
 import com.thebeyond.common.registry.BeyondEntityTypes;
 import com.thebeyond.common.registry.BeyondSoundEvents;
 import com.thebeyond.common.registry.BeyondTags;
+import com.thebeyond.common.village.EnadrakeVillages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -66,7 +67,7 @@ public class ObirootSproutBlock extends Block implements BonemealableBlock, Fall
                 EnadrakeEntity enadrake = new EnadrakeEntity(BeyondEntityTypes.ENADRAKE.get(), level);
                 enadrake.setPos(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
                 enadrake.setDeltaMovement(0, 0.3, 0);
-                level.addFreshEntity(enadrake);
+                if (level.addFreshEntity(enadrake)) EnadrakeVillages.onHatch(level, pos, enadrake);
                 level.playSound(null, pos, BeyondSoundEvents.ENADRAKE_HUT_LEAVE.get(), SoundSource.BLOCKS, 1, 1.5f);
                 level.playSound(null, pos, BeyondSoundEvents.ROOTS_SPREAD.get(), SoundSource.BLOCKS, 1, 2f);
                 level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
@@ -75,6 +76,12 @@ public class ObirootSproutBlock extends Block implements BonemealableBlock, Fall
 
         level.setBlockAndUpdate(pos, state.setValue(AGE, state.getValue(AGE) + 1));
         }
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (!state.is(newState.getBlock())) EnadrakeVillages.onSproutRemoved(level, pos);
+        super.onRemove(state, level, pos, newState, movedByPiston);
     }
 
     @Override
@@ -102,6 +109,7 @@ public class ObirootSproutBlock extends Block implements BonemealableBlock, Fall
 
         if (level.getBlockState(pos.below()).is(BeyondTags.END_FLOOR_BLOCKS)) {
             level.setBlockAndUpdate(pos, fallingState.setValue(AGE, 1));
+            EnadrakeVillages.onSproutLanded(level, pos, fallingBlock);
         } else {
             if (!level.isClientSide) {
                 ItemStack itemStack = new ItemStack(this.asItem());

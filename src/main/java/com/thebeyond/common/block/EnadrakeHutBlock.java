@@ -10,6 +10,7 @@ import com.thebeyond.common.fluid.GellidVoidBlock;
 import com.thebeyond.common.registry.BeyondBlockEntities;
 import com.thebeyond.common.registry.BeyondBlocks;
 import com.thebeyond.common.registry.BeyondSoundEvents;
+import com.thebeyond.common.village.EnadrakeVillages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -116,8 +117,15 @@ public class EnadrakeHutBlock extends BaseEntityBlock {
                 hutblockentity.tryToExit(true);
             }
         }
+        EnadrakeVillages.onHutRemoved(level, pos);
 
         super.onRemove(state, level, pos, newState, movedByPiston);
+    }
+
+    @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (!level.isClientSide && level.getBlockEntity(pos) instanceof EnadrakeHutBlockEntity hut) hut.village.reset();
     }
 
     public static void fillHut(ItemStack stack, Level level, BlockPos pos, LivingEntity entity, EnadrakeHutBlockEntity hutblockentity, ItemStack itemstack1) {
@@ -214,7 +222,8 @@ public class EnadrakeHutBlock extends BaseEntityBlock {
 
     @Override
     public @Nullable <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> blockEntityType) {
-        return createTickerHelper(blockEntityType, BeyondBlockEntities.ENADRAKE_HUT.get(), EnadrakeHutBlockEntity::tick);
+        return level.isClientSide ? null
+                : createTickerHelper(blockEntityType, BeyondBlockEntities.ENADRAKE_HUT.get(), EnadrakeHutBlockEntity::tick);
     }
 
     private static final VoxelShape TIP_SHAPE;

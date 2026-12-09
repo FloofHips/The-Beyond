@@ -42,6 +42,7 @@
     "TransientEntitySectionManagerAccessor",
     "ServerLevelEntitySectionsMixin",
     "LocateCommandMixin",
+    "MobLootScanMixin",
     "MultiNoiseBiomeSourceMixin",
     "PistonStructureResolverMixin",
     "RandomStateMixin",

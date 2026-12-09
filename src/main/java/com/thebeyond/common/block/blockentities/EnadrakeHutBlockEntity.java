@@ -5,6 +5,7 @@ import com.thebeyond.common.block.MirrorBlock;
 import com.thebeyond.common.block.blockstates.HutHeightProperty;
 import com.thebeyond.common.entity.EnadrakeEntity;
 import com.thebeyond.common.registry.*;
+import com.thebeyond.common.village.EnadrakeHutVillage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -39,6 +40,7 @@ import org.jetbrains.annotations.NotNull;
 import javax.annotation.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -52,6 +54,7 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
     //private final java.util.Map<UUID, Integer> reservations = new java.util.HashMap<>();
     private CompoundTag storedEnadrake = new CompoundTag();
     private boolean pregnant = false;
+    public final EnadrakeHutVillage village = new EnadrakeHutVillage();
 
     public EnadrakeHutBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState blockState) {
         super(type, pos, blockState);
@@ -74,6 +77,8 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
             CompoundTag occupant = tag.getCompound("Occupant");
             this.storedEnadrake = occupant;
         }
+        this.pregnant = tag.getBoolean("Pregnant");
+        this.village.load(tag);
     }
 
     @Override
@@ -85,6 +90,8 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
         if (!this.storedEnadrake.isEmpty()) {
             tag.put("Occupant", this.storedEnadrake);
         }
+        if (this.pregnant) tag.putBoolean("Pregnant", true);
+        this.village.save(tag);
     }
 
     @Override
@@ -108,6 +115,10 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
         this.pregnant = true;
     };
 
+    public CompoundTag getOccupant() {
+        return this.storedEnadrake;
+    }
+
     private static void safeSendBlockUpdated(Level level, BlockPos pos, BlockState state) {
         try {
             level.sendBlockUpdated(pos, state, state, 3);
@@ -130,26 +141,32 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
                 if (e.onAWalkTimer > 0 || e.panic > 0) continue;
                 ItemStack held = e.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND);
                 if (be.isAvailable() && !e.isInsideHut()
-                        && (e.shouldFleeToHut() || (held.isEmpty() && !level.isRaining()))) {
-                    if (be.tryToEnter(e)) return;
+                        && (e.shouldFleeToHut() || ((held.isEmpty() || e.isResting()) && !level.isRaining()))) {
+                    if (!e.isOutsideVillage() && EnadrakeHutVillage.mayEnter(serverLevel, e, be) && be.tryToEnter(e)) return;
                     continue;
                 }
-                if (!held.isEmpty() && held.getRarity() != net.minecraft.world.item.Rarity.EPIC) {
+                if (!held.isEmpty() && held.getRarity() != net.minecraft.world.item.Rarity.EPIC && !e.isResting()
+                        && !e.isOutsideVillage() && !e.keepsSprout(held)) {
                     EnadrakeHutBlock.fillHut(held, level, pos, e, be, be.getTheItem());
+                    e.startRest();
                     e.panic = 50;
                     return;
                 }
             }
         }
 
+        be.village.tick(serverLevel, pos, be);
+
         if (be.pregnant) {
             EnadrakeEntity entity = BeyondEntityTypes.ENADRAKE.get().create(level);
             if (entity != null) {
                 entity.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+                be.village.onBirth(serverLevel, pos, entity);
                 level.addFreshEntity(entity);
                 be.tryToEnter(entity);
             }
             be.pregnant = false;
+            be.setChanged();
         }
 
         // Expire stale reservations (per-enadrake timers)
@@ -160,7 +177,7 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
 
         //be.validateCapacity();
 
-        if (!be.storedEnadrake.isEmpty() && level.isRaining() && level.random.nextFloat() < 0.7) {
+        if (level.isRaining() && !be.storedEnadrake.isEmpty() && level.random.nextFloat() < 0.7) {
             be.tryToExit(false);
         }
 
@@ -249,12 +266,15 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
 
         if (!this.isAvailable()) return false;
 
+        if (this.level instanceof ServerLevel serverLevel) {
+            this.village.onEnter(serverLevel, this.worldPosition, this, enadrake);
+            if (this.village.isGrounded(serverLevel, this.worldPosition)) enadrake.settleHome(serverLevel, this.worldPosition);
+        }
         CompoundTag nbt = new CompoundTag();
         enadrake.save(nbt);
         this.storedEnadrake = nbt;
 
         enadrake.setInsideHut(true);
-        enadrake.setHutPosition(this.worldPosition);
 
         if (level instanceof ServerLevel serverLevel) {
             serverLevel.playSound(null, this.getBlockPos(), BeyondSoundEvents.ENADRAKE_HUT_ENTER.get(), SoundSource.BLOCKS, 1.0F, 0.8f+level.random.nextFloat()*0.5f);
@@ -292,7 +312,6 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
 
         if (entity instanceof EnadrakeEntity enadrake) {
             enadrake.setInsideHut(false);
-            enadrake.setHutPosition(null);
             enadrake.onAWalkTimer = 200;
             serverLevel.addFreshEntity(enadrake);
 
@@ -419,15 +438,17 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
     private boolean canExpandNearby() {
         if (level == null) return false;
 
+        BlockState[] column = new BlockState[23];
         for (int x = -5; x <= 5; x++) {
             for (int z = -5; z <= 5; z++) {
+                if (x % 2 != 0 || z % 2 != 0) continue;
+                Arrays.fill(column, null);
                 for (int y = 10; y >= -10; y--) {
                     if (x == 0 && y == 0 && z == 0) continue;
-                    if (x % 2 != 0 || z % 2 != 0) continue;
 
                     BlockPos checkPos = worldPosition.offset(x, y, z);
 
-                    if (isValidHutPosition(checkPos)) {
+                    if (isValidHutPosition(checkPos, column, y + 11)) {
                         return true;
                     }
                 }
@@ -438,14 +459,18 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
     }
 
     private boolean isValidHutPosition(BlockPos pos) {
+        return isValidHutPosition(pos, null, 0);
+    }
+
+    private boolean isValidHutPosition(BlockPos pos, @Nullable BlockState[] column, int i) {
         if (level == null) return false;
 
-        if (!level.getBlockState(pos).canBeReplaced()) return false;
+        if (!stateAt(pos, column, i).canBeReplaced()) return false;
 
         BlockPos belowPos = pos.below();
-        BlockState belowState = level.getBlockState(belowPos);
-        if (!level.getBlockState(pos.above()).isAir()) return false;
-        if (level.getBlockState(pos.below()).getBlock() instanceof EnadrakeHutBlock) return true;
+        BlockState belowState = stateAt(belowPos, column, i - 1);
+        if (!stateAt(pos.above(), column, i + 1).isAir()) return false;
+        if (belowState.getBlock() instanceof EnadrakeHutBlock) return true;
         if (belowState.isAir() || belowState.liquid() || !belowState.isFaceSturdy(level, belowPos, Direction.UP)) return false;
 
 
@@ -460,6 +485,13 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
         }
 
         return true;
+    }
+
+    private BlockState stateAt(BlockPos pos, @Nullable BlockState[] column, int i) {
+        if (column == null) return level.getBlockState(pos);
+        BlockState state = column[i];
+        if (state == null) column[i] = state = level.getBlockState(pos);
+        return state;
     }
 
     private boolean tryExpandHut(ServerLevel level) {
@@ -509,6 +541,7 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
         }
 
         level.setBlock(newPos, newState, Block.UPDATE_ALL);
+        EnadrakeHutVillage.onBuilt(level, this, newPos);
     }
 
     private @NotNull BlockState getBlockState(Direction facing) {
@@ -645,7 +678,7 @@ public class EnadrakeHutBlockEntity extends BlockEntity implements ContainerSing
 
     @Override
     public void setChanged() {
-        super.setChanged();
+        if (this.level != null) this.level.blockEntityChanged(this.worldPosition);
     }
 
     @Override

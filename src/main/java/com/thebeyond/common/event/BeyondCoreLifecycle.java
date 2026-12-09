@@ -86,5 +86,6 @@ public final class BeyondCoreLifecycle {
         AuroraciteLayerDTFeature.reset();
         AuroraciteFloor.reset();
         AnchorLeggingsItem.clearCreativeTracking();
+        com.thebeyond.common.village.EnadrakeVillages.clearCache();
     }
 }
