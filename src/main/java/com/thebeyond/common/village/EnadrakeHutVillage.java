@@ -25,6 +25,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Village state of one hut: it joins the village that reaches it, and villages that reach each other in contact merge. */
 public final class EnadrakeHutVillage {
@@ -218,7 +219,7 @@ public final class EnadrakeHutVillage {
                 wait = 60 + level.random.nextInt(40);
                 return true;
             }
-            seeds.sort(Comparator.comparingInt(s -> Math.max(Math.abs(s.getX() - col.x), Math.abs(s.getZ() - col.z))));
+            seeds.sort(Comparator.comparingInt(s -> chebyshev(s.getX(), s.getZ(), col.x, col.z)));
             int[] floors = col.floors(f -> f.village.state == LEGACY);
             int[][] all = new int[seeds.size() + 1][];
             for (int i = 0; i < seeds.size(); i++) {
@@ -243,9 +244,7 @@ public final class EnadrakeHutVillage {
             if (chosen != NONE) {
                 f.village.join(f, reg, chosen);
             } else {
-                f.village.state = EVAL;
-                f.village.wait = level.random.nextInt(20);
-                f.setChanged();
+                toEval(f, level.random.nextInt(20));
             }
         }
         return true;
@@ -275,17 +274,10 @@ public final class EnadrakeHutVillage {
         }
         Scan scan = new Scan(level, pos.getX() - JOIN_H, pos.getZ() - JOIN_H, pos.getX() + JOIN_H, pos.getZ() + JOIN_H);
         Long2ObjectLinkedOpenHashMap<List<Column>> byVillage = new Long2ObjectLinkedOpenHashMap<>();
-        scan.columns.sort(Comparator.comparingInt(c -> Math.max(Math.abs(c.x - pos.getX()), Math.abs(c.z - pos.getZ()))));
+        scan.columns.sort(Comparator.comparingInt(c -> chebyshev(c.x, c.z, pos.getX(), pos.getZ())));
         if (pref != NONE) byVillage.put(pref, new ArrayList<>());
-        for (Column c : scan.columns) {
-            for (EnadrakeHutBlockEntity f : c.floors) {
-                if (Math.abs(f.getBlockPos().getY() - pos.getY()) > JOIN_V) continue;
-                long v = f.village.village(reg);
-                if (v == NONE) continue;
-                List<Column> list = byVillage.computeIfAbsent(v, k -> new ArrayList<>());
-                if (list.isEmpty() || list.get(list.size() - 1) != c) list.add(c);
-            }
-        }
+        groupByVillage(byVillage, scan.columns, reg, f -> Math.abs(f.getBlockPos().getY() - pos.getY()) <= JOIN_V,
+                NONE, Integer.MAX_VALUE);
         int[] self = {pos.getX(), pos.getY(), pos.getZ(), 1};
         int[] target = {pos.getX(), pos.getY(), pos.getZ()};
         ChunkCells cells = new ChunkCells(level, VillageReach.boxXZ(new int[][]{
@@ -313,14 +305,24 @@ public final class EnadrakeHutVillage {
     }
 
     private void join(EnadrakeHutBlockEntity be, EnadrakeVillages reg, long v) {
-        id = reg.resolve(v);
-        state = CONTACT;
         preferred = NONE;
+        enterContact(be, reg, reg.resolve(v), 0);
+    }
+
+    private void enterContact(EnadrakeHutBlockEntity be, EnadrakeVillages reg, long v, int wait) {
+        id = v;
+        state = CONTACT;
         recheck = 0;
-        wait = 0;
+        this.wait = wait;
         reg.addHut(id, be.getBlockPos().asLong());
         adopt(be, reg, id);
         be.setChanged();
+    }
+
+    private static void toEval(EnadrakeHutBlockEntity f, int wait) {
+        f.village.state = EVAL;
+        f.village.wait = wait;
+        f.setChanged();
     }
 
     private static void adopt(EnadrakeHutBlockEntity be, EnadrakeVillages reg, long v) {
@@ -341,59 +343,68 @@ public final class EnadrakeHutVillage {
             be.setChanged();
             return true;
         }
-        Comparator<Column> nearest = Comparator.comparingInt((Column d) -> Math.max(Math.abs(d.x - c.x), Math.abs(d.z - c.z)))
-                .thenComparingInt(d -> Math.abs(d.base - c.base));
+        Merge merge = mergeReachable(level, pos, reg, c, a, otherVillagesNear(scan, c, reg, a));
+        if (merge == null) return false;
+        a = reg.resolve(merge.village());
+        reevaluateVillageless(level, scan, c);
+        settle(c, reg, a, merge.refused() ? now + RECHECK : 0);
+        return true;
+    }
+
+    private record Merge(long village, boolean refused) {}
+
+    private static Long2ObjectLinkedOpenHashMap<List<Column>> otherVillagesNear(
+            Scan scan, Column c, EnadrakeVillages reg, long a) {
         List<Column> near = new ArrayList<>();
         for (Column d : scan.columns) {
-            if (d == c || Math.max(Math.abs(d.x - c.x), Math.abs(d.z - c.z)) > CONTACT_H || Math.abs(d.base - c.base) > CONTACT_V) continue;
+            if (d == c || chebyshev(d.x, d.z, c.x, c.z) > CONTACT_H || Math.abs(d.base - c.base) > CONTACT_V) continue;
             near.add(d);
         }
-        near.sort(nearest);
+        near.sort(nearest(c));
         Long2ObjectLinkedOpenHashMap<List<Column>> others = new Long2ObjectLinkedOpenHashMap<>();
-        for (Column d : near) {
-            for (EnadrakeHutBlockEntity f : d.floors) {
-                long v = f.village.village(reg);
-                if (v == NONE || v == a) continue;
-                List<Column> list = others.computeIfAbsent(v, k -> new ArrayList<>());
-                if (list.size() < 4 && (list.isEmpty() || list.get(list.size() - 1) != d)) list.add(d);
-            }
-        }
+        groupByVillage(others, near, reg, f -> true, a, 4);
+        return others;
+    }
+
+    private static Merge mergeReachable(ServerLevel level, BlockPos pos, EnadrakeVillages reg, Column c, long a,
+                                        Long2ObjectLinkedOpenHashMap<List<Column>> others) {
+        if (others.isEmpty()) return new Merge(a, false);
         boolean refused = false;
-        if (!others.isEmpty()) {
-            ChunkCells cells = new ChunkCells(level, new int[]{c.x - CONTACT_H - 4, c.z - CONTACT_H - 4, c.x + CONTACT_H + 4, c.z + CONTACT_H + 4});
-            VillageReach reach = new VillageReach(cells);
-            int[] ca = c.arr();
-            Boolean ends = null;
-            for (Long2ObjectLinkedOpenHashMap.Entry<List<Column>> e : others.long2ObjectEntrySet()) {
-                final long va = reg.resolve(a), vb = reg.resolve(e.getLongKey());
-                if (vb == va) continue;
-                a = va;
-                long b = vb;
-                boolean ab = false, ba = false;
-                int[] fa = c.floors(f -> f.village.village(reg) == va);
-                for (Column d : e.getValue()) {
-                    if (ends == null) ends = reach.hasEnds(ca);
-                    int[] da = d.arr();
-                    if (!ends || !reach.hasEnds(da)) continue;
-                    int[][] pair = {ca, da};
-                    if (!ab) ab = reach.reaches(new int[][]{ca}, pair, d.floors(f -> f.village.village(reg) == vb));
-                    if (!ba) ba = reach.reaches(new int[][]{da}, pair, fa);
-                    if (ab && ba) break;
-                }
-                if (cells.incomplete) return false;
-                if (ab && ba) {
-                    a = reg.merge(a, b);
-                    if (TRACE) TheBeyond.LOGGER.info("[villages] merged {} and {} into {} at {}", vb, va, a, pos.toShortString());
-                } else {
-                    refused = true;
-                }
+        ChunkCells cells = new ChunkCells(level, new int[]{c.x - CONTACT_H - 4, c.z - CONTACT_H - 4, c.x + CONTACT_H + 4, c.z + CONTACT_H + 4});
+        VillageReach reach = new VillageReach(cells);
+        int[] ca = c.arr();
+        Boolean ends = null;
+        for (Long2ObjectLinkedOpenHashMap.Entry<List<Column>> e : others.long2ObjectEntrySet()) {
+            final long va = reg.resolve(a), vb = reg.resolve(e.getLongKey());
+            if (vb == va) continue;
+            a = va;
+            boolean ab = false, ba = false;
+            int[] fa = c.floors(f -> f.village.village(reg) == va);
+            for (Column d : e.getValue()) {
+                if (ends == null) ends = reach.hasEnds(ca);
+                int[] da = d.arr();
+                if (!ends || !reach.hasEnds(da)) continue;
+                int[][] pair = {ca, da};
+                if (!ab) ab = reach.reaches(new int[][]{ca}, pair, d.floors(f -> f.village.village(reg) == vb));
+                if (!ba) ba = reach.reaches(new int[][]{da}, pair, fa);
+                if (ab && ba) break;
+            }
+            if (cells.incomplete) return null;
+            if (ab && ba) {
+                a = reg.merge(a, vb);
+                if (TRACE) TheBeyond.LOGGER.info("[villages] merged {} and {} into {} at {}", vb, va, a, pos.toShortString());
+            } else {
+                refused = true;
             }
         }
-        a = reg.resolve(a);
-        // villageless huts nearby evaluate again, so the result does not depend on which hut came first
+        return new Merge(a, refused);
+    }
+
+    private static void reevaluateVillageless(ServerLevel level, Scan scan, Column c) {
+        // otherwise the result would depend on which hut came first
         List<Column> again = new ArrayList<>();
         for (Column d : scan.columns) {
-            if (Math.max(Math.abs(d.x - c.x), Math.abs(d.z - c.z)) > JOIN_H) continue;
+            if (chebyshev(d.x, d.z, c.x, c.z) > JOIN_H) continue;
             for (EnadrakeHutBlockEntity f : d.floors) {
                 if (villagelessNear(f, c)) {
                     again.add(d);
@@ -401,23 +412,44 @@ public final class EnadrakeHutVillage {
                 }
             }
         }
-        again.sort(nearest);
+        again.sort(nearest(c));
         for (Column d : again) {
             for (EnadrakeHutBlockEntity f : d.floors) {
-                if (!villagelessNear(f, c)) continue;
-                f.village.state = EVAL;
-                f.village.wait = 20 + level.random.nextInt(20);
-                f.setChanged();
+                if (villagelessNear(f, c)) toEval(f, 20 + level.random.nextInt(20));
             }
         }
+    }
+
+    private static void settle(Column c, EnadrakeVillages reg, long a, long recheck) {
         for (EnadrakeHutBlockEntity f : c.floors) {
             if ((f.village.state != CONTACT && f.village.recheck == 0) || f.village.village(reg) != a) continue;
             f.village.state = SETTLED;
             f.village.id = a;
-            f.village.recheck = refused ? now + RECHECK : 0;
+            f.village.recheck = recheck;
             f.setChanged();
         }
-        return true;
+    }
+
+    private static void groupByVillage(Long2ObjectLinkedOpenHashMap<List<Column>> into, List<Column> cols, EnadrakeVillages reg,
+                                       Predicate<EnadrakeHutBlockEntity> floor, long skip, int cap) {
+        for (Column d : cols) {
+            for (EnadrakeHutBlockEntity f : d.floors) {
+                if (!floor.test(f)) continue;
+                long v = f.village.village(reg);
+                if (v == NONE || v == skip) continue;
+                List<Column> list = into.computeIfAbsent(v, k -> new ArrayList<>());
+                if (list.size() < cap && (list.isEmpty() || list.get(list.size() - 1) != d)) list.add(d);
+            }
+        }
+    }
+
+    private static Comparator<Column> nearest(Column c) {
+        return Comparator.comparingInt((Column d) -> chebyshev(d.x, d.z, c.x, c.z))
+                .thenComparingInt(d -> Math.abs(d.base - c.base));
+    }
+
+    private static int chebyshev(int x0, int z0, int x1, int z1) {
+        return Math.max(Math.abs(x0 - x1), Math.abs(z0 - z1));
     }
 
     private static boolean villagelessNear(EnadrakeHutBlockEntity f, Column c) {
@@ -492,14 +524,7 @@ public final class EnadrakeHutVillage {
         Column col = Column.at(level, pos);
         if (col == null) return;
         for (EnadrakeHutBlockEntity hut : col.floors) {
-            if (!hut.village.villageless()) continue;
-            hut.village.id = f;
-            hut.village.state = CONTACT;
-            hut.village.recheck = 0;
-            hut.village.wait = 20 + level.random.nextInt(20);
-            reg.addHut(f, hut.getBlockPos().asLong());
-            adopt(hut, reg, f);
-            hut.setChanged();
+            if (hut.village.villageless()) hut.village.enterContact(hut, reg, f, 20 + level.random.nextInt(20));
         }
         if (TRACE) TheBeyond.LOGGER.info("[villages] founded {} at {}", f, pos.toShortString());
     }
@@ -541,7 +566,7 @@ public final class EnadrakeHutVillage {
             return new int[]{x, base, z, floors.length};
         }
 
-        int[] floors(java.util.function.Predicate<EnadrakeHutBlockEntity> which) {
+        int[] floors(Predicate<EnadrakeHutBlockEntity> which) {
             int[] out = new int[floors.length * 3];
             int n = 0;
             for (int i = 0; i < floors.length; i++) {
