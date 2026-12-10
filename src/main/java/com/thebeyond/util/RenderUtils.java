@@ -158,6 +158,10 @@ public class RenderUtils {
             return new ResolvedModel(loc, manager.getModel(ModelResourceLocation.standalone(loc)).getRenderPasses(ItemStack.EMPTY, true));
         }
 
+        public List<BakedModel> passes() {
+            return passes;
+        }
+
         public void emit(PoseStack poseStack, VertexConsumer consumer, RenderType type, int packedLight, int overlayCoord,
                          float r, float g, float b, float a) {
             ItemRenderer renderer = Minecraft.getInstance().getItemRenderer();

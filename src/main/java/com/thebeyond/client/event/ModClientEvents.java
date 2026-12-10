@@ -78,6 +78,7 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
 import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import org.jetbrains.annotations.NotNull;
+import org.joml.Matrix4fStack;
 import org.joml.Vector3f;
 
 import java.util.*;
@@ -782,10 +783,27 @@ public class ModClientEvents {
 
     @SubscribeEvent
     public static void renderLast(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+            drawCracks(event);
+            return;
+        }
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS) {
             return;
         }
 
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        modelView.mul(event.getModelViewMatrix());
+        RenderSystem.applyModelViewMatrix();
+        try {
+            drawLast(event);
+        } finally {
+            modelView.popMatrix();
+            RenderSystem.applyModelViewMatrix();
+        }
+    }
+
+    private static void drawLast(RenderLevelStageEvent event) {
         //renderRefugeDebug(event);
 
         Entity camEntity = event.getCamera().getEntity();
@@ -828,11 +846,18 @@ public class ModClientEvents {
                 renderClouds(poseStack, 112, 200,time/200f, CLOUD_2_MODEL, bufferSource);
             }
         }
-        AuroraBorealisRenderer.renderAurora(poseStack, 0, time, bufferSource, event, mc, player, level);
-        AuroraBorealisRenderer.renderAurora(poseStack, 16, time, bufferSource, event, mc, player, level);
+        AuroraBorealisRenderer.renderAurora(poseStack, time, bufferSource, event, mc, player, level);
 
         bufferSource.endBatch();
         poseStack.popPose();
+    }
+
+    private static void drawCracks(RenderLevelStageEvent event) {
+        Entity camEntity = event.getCamera().getEntity();
+        if (camEntity == null || camEntity.level().dimension() != Level.END || Minecraft.getInstance().player == null) return;
+
+        PoseStack poseStack = event.getPoseStack();
+        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
 
         // sky cracks are drawn in the world pass only under a shaderpack, vanilla uses renderSky
         poseStack.pushPose();
