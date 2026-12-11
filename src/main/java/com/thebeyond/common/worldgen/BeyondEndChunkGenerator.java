@@ -27,6 +27,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.DensityFunction;
@@ -42,13 +44,18 @@ import it.unimi.dsi.fastutil.objects.ObjectList;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.*;
 import net.minecraft.world.level.levelgen.structure.pools.JigsawJunction;
+import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
+import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.levelgen.synth.PerlinSimplexNoise;
 import net.minecraft.world.level.levelgen.synth.SimplexNoise;
 import java.text.DecimalFormat;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static com.thebeyond.common.worldgen.BeyondStructureCarver.BEARD_LAT_REACH;
 import static com.thebeyond.common.worldgen.BeyondStructureCarver.DT3_CAP;
@@ -284,12 +291,80 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     /** Falls back to piece bboxes (fail-soft) if absent in a rare disk-loaded window. */
     static volatile StructureTemplateManager the_beyond$templateManager;
 
+    private static final int FORESEEN_CAP = 1 << 16;
+    private static final ThreadLocal<Boolean> FORESEEING = ThreadLocal.withInitial(() -> false);
+    private final Map<Long, List<BeyondStructureArbiter.Contender>> the_beyond$foreseen = new ConcurrentHashMap<>();
+    private final Map<Long, List<StructureStart>> the_beyond$unborn = new ConcurrentHashMap<>();
+    private volatile Function<ChunkPos, List<StructureStart>> the_beyond$seer;
+    private ChunkGeneratorStructureState the_beyond$unforeseen;
+
+    /** Jigsaws stay with their chunk, since their seats dodge the others, and so do the rings, whose seed only that state has. */
+    private synchronized void the_beyond$makeSeer(RegistryAccess registryAccess, ChunkGeneratorStructureState state,
+            StructureManager structureManager, LevelHeightAccessor height, StructureTemplateManager templates) {
+        if (the_beyond$seer != null) return;
+        Map<Boolean, List<Holder<StructureSet>>> sets = state.possibleStructureSets().stream().collect(Collectors.partitioningBy(
+                set -> !(set.value().placement() instanceof ConcentricRingsStructurePlacement) && set.value().structures().stream()
+                        .noneMatch(entry -> entry.structure().value() instanceof JigsawStructure)));
+        ChunkGeneratorStructureState fixed = ChunkGeneratorStructureState.createForFlat(
+                state.randomState(), state.getLevelSeed(), getBiomeSource(), sets.get(true).stream());
+        the_beyond$unforeseen = sets.get(false).stream()
+                .anyMatch(set -> set.value().placement() instanceof ConcentricRingsStructurePlacement) ? state
+                : ChunkGeneratorStructureState.createForFlat(
+                        state.randomState(), state.getLevelSeed(), getBiomeSource(), sets.get(false).stream());
+        var biomes = registryAccess.registryOrThrow(Registries.BIOME);
+        LevelHeightAccessor bounds = LevelHeightAccessor.create(height.getMinBuildHeight(), height.getHeight());
+        the_beyond$seer = pos -> {
+            if (fixed.possibleStructureSets().stream()
+                    .noneMatch(set -> set.value().placement().isStructureChunk(fixed, pos.x, pos.z))) return List.of();
+            ProtoChunk aside = new ProtoChunk(pos, UpgradeData.EMPTY, bounds, biomes, null);
+            FORESEEING.set(true);
+            try {
+                super.createStructures(registryAccess, fixed, structureManager, aside, templates);
+            } finally {
+                FORESEEING.set(false);
+            }
+            return aside.getAllStarts().values().stream().filter(StructureStart::isValid).toList();
+        };
+    }
+
+    /** The same in any order of generation. Empty while foreseeing, or a structure that wraps a jigsaw would ask forever. */
+    List<BeyondStructureArbiter.Contender> the_beyond$foresee(ChunkPos pos) {
+        if (the_beyond$seer == null || FORESEEING.get()) return List.of();
+        List<BeyondStructureArbiter.Contender> known = the_beyond$foreseen.get(pos.toLong());
+        if (known != null) return known;
+        List<StructureStart> starts = the_beyond$seer.apply(pos);
+        if (the_beyond$foreseen.size() >= FORESEEN_CAP) {
+            the_beyond$foreseen.clear();
+            the_beyond$unborn.clear();
+        }
+        known = starts.stream().map(BeyondStructureArbiter.Contender::frozen).toList();
+        if (!starts.isEmpty()) the_beyond$unborn.put(pos.toLong(), starts);
+        the_beyond$foreseen.put(pos.toLong(), known);
+        return known;
+    }
+
+    /** Hands a chunk the starts already made for it, once, since building a start can move its pieces. */
+    private void the_beyond$takeForeseen(ChunkAccess chunk) {
+        ChunkPos pos = chunk.getPos();
+        if (the_beyond$foresee(pos).isEmpty()) return;
+        List<StructureStart> starts = the_beyond$unborn.remove(pos.toLong());
+        for (StructureStart start : starts != null ? starts : the_beyond$seer.apply(pos)) {
+            chunk.setStartForStructure(start.getStructure(), start);
+        }
+    }
+
     @Override
     public void createStructures(RegistryAccess registryAccess, ChunkGeneratorStructureState structureState, StructureManager structureManager, ChunkAccess chunk, StructureTemplateManager structureTemplateManager) {
         computeNoisesIfNotPresent(structureState.getLevelSeed());
         BeyondTerrainStateInternal.setDimBounds(chunk.getMinBuildHeight(), chunk.getMaxBuildHeight());
         the_beyond$templateManager = structureTemplateManager;
-        super.createStructures(registryAccess, structureState, structureManager, chunk, structureTemplateManager);
+        boolean foresees = BeyondTerrainState.isActive();
+        if (foresees) {
+            the_beyond$makeSeer(registryAccess, structureState, structureManager, chunk, structureTemplateManager);
+            the_beyond$takeForeseen(chunk);
+        }
+        super.createStructures(registryAccess, foresees ? the_beyond$unforeseen : structureState,
+                structureManager, chunk, structureTemplateManager);
 
         if (BeyondTerrainState.isActive()) {
             var startReg = registryAccess.registryOrThrow(Registries.STRUCTURE);
@@ -298,8 +373,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                     BeyondForeignStructureProfiles.markSessionStart(startReg.getKey(e.getKey()), e.getValue().getChunkPos().toLong());
                 }
             }
-            BeyondStructureArbiter.arbitrate(chunk, structureManager,
-                    registryAccess.registryOrThrow(Registries.STRUCTURE), the_beyond$carver.the_beyond$knownStarts());
+            BeyondStructureArbiter.arbitrateBirth(chunk, this, startReg);
         }
 
         // vanilla references starts only within 8 chunks, so the mask is seeded here or a far arm cuts straight
@@ -927,6 +1001,12 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             if (!cm.carveOnly || cm.basePedestal) return false;
         }
         return true;
+    }
+
+    @Override
+    public void createReferences(WorldGenLevel level, StructureManager structureManager, ChunkAccess chunk) {
+        super.createReferences(level, structureManager, chunk);
+        if (BeyondTerrainState.isActive()) BeyondStructureArbiter.arbitrate(level, chunk, the_beyond$knownStarts());
     }
 
     @Override

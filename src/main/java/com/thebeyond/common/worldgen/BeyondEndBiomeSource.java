@@ -11,6 +11,7 @@ import com.mojang.serialization.*;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.thebeyond.TheBeyond;
 import com.thebeyond.common.registry.BeyondTags;
+import com.thebeyond.internal.worldgen.BeyondTerrainStateInternal;
 import com.thebeyond.util.VoronoiNoise;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
@@ -29,7 +30,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** End biome source with a ResourceLocation codec, homogeneousList throws on save, unknown biomes drop at decode. */
+/** End biome source that stores biomes by ResourceLocation (homogeneousList throws on save) and drops unknown ones on load. */
 public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeSourceApi {
     private Supplier<VoronoiNoise> voronoiNoise;
     private static final Codec<List<Holder<Biome>>> LENIENT_BIOME_LIST = new Codec<>() {
@@ -140,7 +141,6 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
     private final Optional<Holder<Biome>> farlandsBottomBiome;
     private volatile Holder<Biome> activeBottom;
     private volatile Holder<Biome> activeFarlandsBottom;
-    /** Effective values live in {@link BeyondEndChunkGenerator#activeTerrainParams}, written by this constructor. */
     private final BeyondTerrainParams terrainParams;
     private Set<Holder<Biome>> allBiomes;
     private final boolean farlandsGateActive;
@@ -211,7 +211,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                     terrainParams.wrapRange(), terrainParams.warpAmplitude(), terrainParams.warpScale());
         }
         rebuildPoolMasks();
-        // terrain state is not set here, CreateWorldScreen builds this even without the pack, BeyondCoreLifecycle sets it
+        // the terrain state is left to BeyondCoreLifecycle, as CreateWorldScreen builds this source even without the pack
     }
 
     @Override
@@ -288,7 +288,6 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
 
         if (BeyondEndChunkGenerator.biomeSimplexNoise == null) return centerBiome;
 
-        // Inside 690 radius, skip getTerrainDensity (the costliest call here) entirely.
         if (distanceFromO <= 690) {
             if (innerVoidBiomeList.isEmpty()) return centerBiome;
             int inner_void_index = selectBiome(blockX, blockY, blockZ, innerVoidBiomeList);
@@ -309,6 +308,10 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         }
 
         // solid columns only, so a macro region never smears onto void columns near the_paths floor
+        return landBiome(blockX, blockY, blockZ);
+    }
+
+    private Holder<Biome> landBiome(int blockX, int blockY, int blockZ) {
         Holder<Biome> reefMacro = BeyondMacroRegions.queryAt(blockX, blockZ);
         if (reefMacro != null) return reefMacro;
 
@@ -359,7 +362,6 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         return mask.enabled()[(int) Math.floorMod(h ^ (h >>> 32), (long) mask.enabled().length)];
     }
 
-    /** The land-rate void biome of this cell, or null: each takes one void cell in (enabled land biomes + their count). */
     private Holder<Biome> landRateVoidBiome(long cellId) {
         LandRateDraw draw = landRateDraw;
         if (draw == null) return null;
@@ -463,7 +465,6 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         return taintedEndBiomeList.get(idx);
     }
 
-    /** Looks both ways so /locate biome finds Voronoi-cell biomes at air positions getNoiseBiome calls void. */
     @Override
     public Pair<BlockPos, Holder<Biome>> findClosestBiome3d(
             BlockPos origin, int radius, int horizontalStep, int verticalStep,
@@ -474,10 +475,14 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         int qRadius = radius >> 2;
         int qHorizStep = Math.max(1, horizontalStep >> 2);
         int qVertStep = Math.max(1, verticalStep >> 2);
+        int reach = 4 * Math.max(1, qVertStep / 2);
         int blockMinStep = Math.min(qHorizStep, qVertStep) * 4;
         int maxShell = Math.max(
                 (qRadius + qHorizStep - 1) / qHorizStep,
                 (qRadius + qVertStep - 1) / qVertStep);
+
+        BeyondTerrainStateInternal.setDimBounds(level.getMinBuildHeight(), level.getMaxBuildHeight());
+        BeyondEndChunkGenerator.ColumnScratch column = new BeyondEndChunkGenerator.ColumnScratch();
 
         Pair<BlockPos, Holder<Biome>> best = null;
         long bestDistSq = Long.MAX_VALUE;
@@ -508,26 +513,33 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                         int targetQz = qz + zi;
                         int blockX = QuartPos.toBlock(targetQx);
                         int blockZ = QuartPos.toBlock(targetQz);
-
-                        Holder<Biome> matched = null;
-                        Holder<Biome> regular = this.getNoiseBiome(targetQx, targetQy, targetQz, sampler);
-                        if (filter.test(regular)) {
-                            matched = regular;
-                        } else {
-                            float dist = (float) Math.sqrt((double) blockX * blockX + (double) blockZ * blockZ);
-                            if (dist > 690.0f) {
-                                Holder<Biome> voronoi = this.voronoiCellBiomeIgnoringDensity(blockX, blockY, blockZ);
-                                if (filter.test(voronoi)) matched = voronoi;
-                            }
-                        }
-                        if (matched == null) continue;
-
                         long dx = blockX - origin.getX();
-                        long dy = blockY - origin.getY();
                         long dz = blockZ - origin.getZ();
+                        long dyMin = Math.max(0, Math.max(blockY - reach - origin.getY(), origin.getY() - blockY - 2 * reach - 1));
+                        if (dx * dx + dz * dz + dyMin * dyMin >= bestDistSq) continue;
+
+                        int foundY = blockY;
+                        Holder<Biome> matched = this.getNoiseBiome(targetQx, targetQy, targetQz, sampler);
+                        float dist = (float) Math.sqrt((double) blockX * blockX + (double) blockZ * blockZ);
+                        Holder<Biome> land = dist > 690.0f && blockY >= BeyondTerrainState.getDimMinY() + 10
+                                && BeyondEndChunkGenerator.biomeSimplexNoise != null ? landBiome(blockX, blockY, blockZ) : null;
+                        if (land != null && filter.test(land)) {
+                            foundY = solidPointNear(blockX, blockY, blockZ, dist, reach, filter, sampler, level, column);
+                            if (foundY != Integer.MIN_VALUE) {
+                                matched = this.getNoiseBiome(targetQx, QuartPos.fromBlock(foundY), targetQz, sampler);
+                            } else if (matched == land || !filter.test(matched)) {
+                                continue;
+                            } else {
+                                foundY = blockY;
+                            }
+                        } else if (!filter.test(matched)) {
+                            continue;
+                        }
+
+                        long dy = foundY - origin.getY();
                         long distSq = dx * dx + dy * dy + dz * dz;
                         if (distSq < bestDistSq) {
-                            best = Pair.of(new BlockPos(blockX, blockY, blockZ), matched);
+                            best = Pair.of(new BlockPos(blockX, foundY, blockZ), matched);
                             bestDistSq = distSq;
                         }
                     }
@@ -540,5 +552,27 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
             }
         }
         return best;
+    }
+
+    private int solidPointNear(int x, int y, int z, float dist, int reach, Predicate<Holder<Biome>> filter,
+                               Climate.Sampler sampler, LevelReader level, BeyondEndChunkGenerator.ColumnScratch column) {
+        int minY = Math.max(level.getMinBuildHeight(), BeyondTerrainState.getDimMinY() + 10);
+        int maxY = level.getMaxBuildHeight() - 1;
+        int qx = QuartPos.fromBlock(x);
+        int qz = QuartPos.fromBlock(z);
+        BeyondEndChunkGenerator.initColumnScratch(x, z, dist, column);
+        for (int d = 0; d <= reach; d++) {
+            for (int side = d == 0 ? 1 : -1; side <= 1; side += 2) {
+                int solid = y + side * d;
+                if (solid < minY || solid > maxY || !BeyondEndChunkGenerator.isSolidTerrainScratch(solid, column)) continue;
+                if (!filter.test(this.getNoiseBiome(qx, QuartPos.fromBlock(solid), qz, sampler))) continue;
+                int top = solid;
+                while (top < maxY && top - solid < reach && BeyondEndChunkGenerator.isSolidTerrainScratch(top + 1, column)) top++;
+                if (top < maxY && !BeyondEndChunkGenerator.isSolidTerrainScratch(top + 1, column)
+                        && filter.test(this.getNoiseBiome(qx, QuartPos.fromBlock(top + 1), qz, sampler))) return top + 1;
+                return filter.test(this.getNoiseBiome(qx, QuartPos.fromBlock(top), qz, sampler)) ? top : solid;
+            }
+        }
+        return Integer.MIN_VALUE;
     }
 }

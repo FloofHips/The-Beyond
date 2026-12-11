@@ -697,7 +697,6 @@ public final class BeyondStructureCarver {
         List<CarveMask> masks = null;
         var structReg = ra.registryOrThrow(Registries.STRUCTURE);
         for (StructureStart start : sm.startsForStructure(cp, s -> true)) {
-            if (BeyondStructureArbiter.isVetoed(start)) continue;
             ResourceLocation key = structReg.getKey(start.getStructure());
             StructureIntegrationProfile profile = BeyondForeignStructureProfiles.resolve(start.getStructure(), key);
             if (profile == null || !profile.carve()) {
@@ -773,7 +772,6 @@ public final class BeyondStructureCarver {
                 StructureStart start = e.getKey();
                 CarveMask mask = e.getValue();
                 if (start == null || mask == null || !start.isValid()) continue;
-                if (BeyondStructureArbiter.isVetoed(start)) continue;
                 if (!the_beyond$bboxNearChunk(start.getBoundingBox(), cp)) continue;
                 if (masks != null && masks.contains(mask)) continue;
                 if (masks == null) masks = new ArrayList<>(2);
@@ -1874,7 +1872,7 @@ public final class BeyondStructureCarver {
         return Integer.MIN_VALUE;
     }
 
-    private static boolean the_beyond$bboxNearChunk(BoundingBox b, ChunkPos cp) {
+    static boolean the_beyond$bboxNearChunk(BoundingBox b, ChunkPos cp) {
         int r = CARVE_SCAN_REACH;
         return b.maxX() >= cp.getMinBlockX() - r && b.minX() <= cp.getMaxBlockX() + r
             && b.maxZ() >= cp.getMinBlockZ() - r && b.minZ() <= cp.getMaxBlockZ() + r;

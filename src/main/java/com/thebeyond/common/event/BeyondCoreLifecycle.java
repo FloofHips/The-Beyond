@@ -78,7 +78,6 @@ public final class BeyondCoreLifecycle {
         com.thebeyond.common.worldgen.BeyondGenDiagnostics.reset();
         com.thebeyond.api.worldgen.BeyondForeignStructureProfiles.clearLayerDistributed();
         com.thebeyond.common.worldgen.AutoHostWarmUp.reset();
-        com.thebeyond.common.worldgen.BeyondStructureArbiter.reset();
         com.thebeyond.api.compat.PancakeScan.clearCache();
         com.thebeyond.common.worldgen.StructureShape.reset();
         com.thebeyond.common.worldgen.StructureReadings.reset();

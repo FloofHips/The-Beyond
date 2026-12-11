@@ -53,7 +53,6 @@
     "SinglePoolElementAccessor",
     "StructureManagerPedestalBeardMixin",
     "StructureStartSanctionMixin",
-    "StructureStartPlacementMixin",
     "StructureTemplateAccessor",
     "StructureTemplatePlaceMixin",
     "WardenDeafenAngerMixin",
