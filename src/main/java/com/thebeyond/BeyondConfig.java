@@ -1,6 +1,7 @@
 package com.thebeyond;
 
 import com.thebeyond.common.awareness.AwarenessMode;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 
@@ -185,13 +186,15 @@ public class BeyondConfig {
                 .translation(TheBeyond.MODID + ".config.enable_swirling_clouds")
                 .define("enableSwirlingClouds", true);
 
-        RAISE_DH_VERTICAL_QUALITY = CLIENT_BUILDER
-                .comment("While you are in the End, raise Distant Horizons' vertical quality from Medium, its default, to High.",
-                        "At Medium it joins far islands to the floor with thin pillars. Leaving the End gives Medium back.",
-                        "Any other value, yours or one set by another mod, is left alone.",
-                        "Default: true")
-                .translation(TheBeyond.MODID + ".config.raise_dh_vertical_quality")
-                .define("raiseDistantHorizonsVerticalQuality", true);
+        if (ModList.get().isLoaded("distanthorizons")) {
+            RAISE_DH_VERTICAL_QUALITY = CLIENT_BUILDER
+                    .comment("While you are in the End, raise Distant Horizons' vertical quality from Medium, its default, to High.",
+                            "At Medium it joins far islands to the floor with thin pillars. Leaving the End gives Medium back.",
+                            "Any other value, yours or one set by another mod, is left alone.",
+                            "Default: true")
+                    .translation(TheBeyond.MODID + ".config.raise_dh_vertical_quality")
+                    .define("raiseDistantHorizonsVerticalQuality", true);
+        }
         CLIENT_BUILDER.pop();
 
         CLIENT_BUILDER.comment("Pearl mirror reflection").push("mirror");
