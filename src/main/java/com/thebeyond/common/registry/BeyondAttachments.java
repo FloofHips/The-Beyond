@@ -25,12 +25,10 @@ public class BeyondAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<GellidLakeFill.Held>> HELD_LAKE = ATTACHMENT_TYPES.register("held_lake",
             () -> AttachmentType.serializable(GellidLakeFill.Held::new).build());
 
-    /** Piece boxes of the starts a chunk lost to a bigger rival, by structure. */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<Map<ResourceLocation, List<BoundingBox>>>> DROPPED_STARTS = ATTACHMENT_TYPES.register("dropped_starts",
             () -> AttachmentType.<Map<ResourceLocation, List<BoundingBox>>>builder(() -> Map.of())
                     .serialize(Codec.unboundedMap(ResourceLocation.CODEC, BoundingBox.CODEC.listOf())).build());
 
-    /** Per-player unlocked awareness keys. {@code copyOnDeath()} so discoveries survive respawn. */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<PlayerAwareness>> PLAYER_AWARENESS = ATTACHMENT_TYPES.register("player_awareness",
             () -> AttachmentType.serializable(PlayerAwareness::new).copyOnDeath().build());
 }

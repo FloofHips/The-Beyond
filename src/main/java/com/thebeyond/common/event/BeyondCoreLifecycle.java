@@ -8,6 +8,7 @@ import com.thebeyond.common.registry.BeyondTags;
 import com.thebeyond.common.worldgen.AuroraciteFloor;
 import com.thebeyond.common.worldgen.BeyondEndBiomeSource;
 import com.thebeyond.common.worldgen.BeyondEndChunkGenerator;
+import com.thebeyond.common.worldgen.BeyondTerrainParams;
 import com.thebeyond.common.worldgen.BiomeCellScale;
 import com.thebeyond.common.worldgen.features.AuroraciteLayerDTFeature;
 import com.thebeyond.common.worldgen.features.AuroraciteLayerFeature;
@@ -43,12 +44,12 @@ public final class BeyondCoreLifecycle {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void fireAboutToStart(ServerAboutToStartEvent event) {
-        // Addons host their own structure types in this event, so what they mark here is warm-up too.
+        clearSeedCaches();
+        // Addons mark structures and add biomes in this event, so it runs inside the warm-up and before the disabled-biomes tag.
         com.thebeyond.api.worldgen.BeyondForeignStructureProfiles.warming(true);
         try {
             NeoForge.EVENT_BUS.post(new BeyondServerLifecycleEvent.AboutToStart(
                     event.getServer(), BeyondTerrainState.isActive()));
-            // after the event, so the tag can also turn off biomes that addons add during it
             applyDisabledBiomesTag(event.getServer());
             com.thebeyond.common.worldgen.AutoHostWarmUp.run(event.getServer());
         } finally {
@@ -73,12 +74,11 @@ public final class BeyondCoreLifecycle {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void resetCoreState(ServerStoppedEvent event) {
         BeyondTerrainStateInternal.reset();
-        BeyondEndChunkGenerator.resetNoises();
+        BeyondEndChunkGenerator.activeTerrainParams = BeyondTerrainParams.DEFAULTS;
+        clearSeedCaches();
         BiomeCellScale.reset();
         com.thebeyond.common.worldgen.BeyondGenDiagnostics.reset();
-        com.thebeyond.api.worldgen.BeyondForeignStructureProfiles.clearLayerDistributed();
         com.thebeyond.common.worldgen.AutoHostWarmUp.reset();
-        com.thebeyond.api.compat.PancakeScan.clearCache();
         com.thebeyond.common.worldgen.StructureShape.reset();
         com.thebeyond.common.worldgen.StructureReadings.reset();
         AuroraciteLayerFeature.resetNoise();
@@ -86,5 +86,11 @@ public final class BeyondCoreLifecycle {
         AuroraciteFloor.reset();
         AnchorLeggingsItem.clearCreativeTracking();
         com.thebeyond.common.village.EnadrakeVillages.clearCache();
+    }
+
+    private static void clearSeedCaches() {
+        BeyondEndChunkGenerator.resetNoises();
+        com.thebeyond.api.worldgen.BeyondForeignStructureProfiles.clearLayerDistributed();
+        com.thebeyond.api.compat.PancakeScan.clearCache();
     }
 }

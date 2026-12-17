@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.thebeyond.BeyondConfig;
+import com.thebeyond.client.compat.DistantHorizonsCompat;
 import com.thebeyond.client.compat.NightVisionFogGuard;
 import com.thebeyond.client.event.ModClientEvents;
 import com.thebeyond.client.renderer.RenderFailureLog;
@@ -50,12 +51,13 @@ public class FogRendererMixin {
         Level level = camera.getEntity().level();
         FluidState state = level.getFluidState(camera.getBlockPosition());
         boolean submerged = camera.getPosition().y < (double) ((float) camera.getBlockPosition().getY() + state.getHeight(level, camera.getBlockPosition()));
-        if (submerged && state.getFluidType() == BeyondFluids.GELLID_VOID_TYPE.get() && !(level.dimension() == Level.END && BeyondConfig.ENABLE_CUSTOM_FOG.get())) {
+        boolean customFog = level.dimension() == Level.END && BeyondConfig.ENABLE_CUSTOM_FOG.get() && !DistantHorizonsCompat.clearsFog();
+        if (submerged && state.getFluidType() == BeyondFluids.GELLID_VOID_TYPE.get() && !customFog) {
             IClientFluidTypeExtensions.of(state).modifyFogRender(camera, fogMode, farPlaneDistance, partialTick, 0, 10, FogShape.SPHERE);
             ci.cancel();
             return;
         }
-        if (level.dimension() == Level.END && BeyondConfig.ENABLE_CUSTOM_FOG.get()) {
+        if (customFog) {
             float fogEndMultiplier = 1;
             float fogNearMultiplier = 1;
             float finalFog = ModClientEvents.finalEffectFog(camera);

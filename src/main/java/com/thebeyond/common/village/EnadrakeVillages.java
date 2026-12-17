@@ -5,6 +5,7 @@ import com.thebeyond.common.entity.EnadrakeEntity;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -19,6 +20,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.jetbrains.annotations.Nullable;
@@ -57,6 +59,7 @@ public final class EnadrakeVillages extends SavedData {
     private final Long2LongOpenHashMap hutOwner = new Long2LongOpenHashMap();
     private final Long2LongOpenHashMap sproutOwner = new Long2LongOpenHashMap();
     private final Object2LongOpenHashMap<UUID> residentOwner = new Object2LongOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<LongArrayList> lostSeeds = new Long2ObjectOpenHashMap<>();
     private long budgetTick = Long.MIN_VALUE;
     private long budgetLeft;
 
@@ -102,6 +105,13 @@ public final class EnadrakeVillages extends SavedData {
 
     public static void onSproutRemoved(Level level, BlockPos pos) {
         if (level instanceof ServerLevel sl && peek(sl) instanceof EnadrakeVillages reg) reg.removeSprout(pos.asLong());
+    }
+
+    public static void onSeedRemoved(Level level, BlockPos pos) {
+        if (!(level instanceof ServerLevel sl)) return;
+        long p = pos.asLong();
+        if (sl.getServer().isSameThread()) get(sl).loseSeed(p);
+        else sl.getServer().execute(() -> get(sl).loseSeed(p));
     }
 
     public static void onHatch(ServerLevel level, BlockPos pos, EnadrakeEntity e) {
@@ -278,6 +288,54 @@ public final class EnadrakeVillages extends SavedData {
         return id;
     }
 
+    /** A village never grows a seed back in scream reach of one it lost. */
+    public void loseSeed(long pos) {
+        if (addLostSeed(pos)) setDirty();
+    }
+
+    private boolean addLostSeed(long pos) {
+        long chunk = ChunkPos.asLong(BlockPos.getX(pos) >> 4, BlockPos.getZ(pos) >> 4);
+        LongArrayList list = lostSeeds.computeIfAbsent(chunk, k -> new LongArrayList(2));
+        if (list.contains(pos)) return false;
+        list.add(pos);
+        return true;
+    }
+
+    public boolean lostSeedIn(int x0, int y0, int z0, int x1, int y1, int z1) {
+        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
+            for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
+                LongArrayList list = lostSeeds.get(ChunkPos.asLong(cx, cz));
+                if (list == null) continue;
+                for (int i = 0; i < list.size(); i++) {
+                    if (inBox(list.getLong(i), x0, y0, z0, x1, y1, z1)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** A generated village and those merged into it are named after their seed. Call it once the box is known to hold no seed. */
+    public boolean loseGeneratedSeedsIn(long id, int x0, int y0, int z0, int x1, int y1, int z1) {
+        id = resolve(id);
+        if (id == NONE) return false;
+        boolean lost = loseIfIn(id, x0, y0, z0, x1, y1, z1);
+        for (Long2LongMap.Entry e : aliases.long2LongEntrySet()) {
+            if (e.getLongValue() == id) lost |= loseIfIn(e.getLongKey(), x0, y0, z0, x1, y1, z1);
+        }
+        return lost;
+    }
+
+    private boolean loseIfIn(long id, int x0, int y0, int z0, int x1, int y1, int z1) {
+        if (BlockPos.getY(id) == -2048 || !inBox(id, x0, y0, z0, x1, y1, z1)) return false;
+        loseSeed(id);
+        return true;
+    }
+
+    private static boolean inBox(long pos, int x0, int y0, int z0, int x1, int y1, int z1) {
+        int x = BlockPos.getX(pos), y = BlockPos.getY(pos), z = BlockPos.getZ(pos);
+        return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
+    }
+
     public boolean beat(long id, long gameTime, Predicate<UUID> loaded) {
         Village v = villages.get(resolve(id));
         if (v == null) return false;
@@ -356,6 +414,9 @@ public final class EnadrakeVillages extends SavedData {
             al[i++] = e.getLongValue();
         }
         tag.putLongArray("Aliases", al);
+        LongArrayList lost = new LongArrayList();
+        for (LongArrayList seeds : lostSeeds.values()) lost.addAll(seeds);
+        tag.putLongArray("LostSeeds", lost.toLongArray());
         return tag;
     }
 
@@ -388,9 +449,13 @@ public final class EnadrakeVillages extends SavedData {
                 data.aliases.put(al[i], al[i + 1]);
             }
         }
+        int lost = 0;
+        for (long pos : tag.getLongArray("LostSeeds")) {
+            if (data.addLostSeed(pos)) lost++;
+        }
         int huts = data.hutOwner.size(), residents = data.residentOwner.size(), sprouts = data.sproutOwner.size();
-        TheBeyond.LOGGER.info("Enadrake villages loaded: {} villages, {} huts, {} residents, {} sprouts, {} aliases",
-                data.villages.size(), huts, residents, sprouts, data.aliases.size());
+        TheBeyond.LOGGER.info("Enadrake villages loaded: {} villages, {} huts, {} residents, {} sprouts, {} aliases, "
+                + "{} lost seeds", data.villages.size(), huts, residents, sprouts, data.aliases.size(), lost);
         return data;
     }
 }

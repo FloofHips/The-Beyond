@@ -80,7 +80,7 @@ public final class BeyondStructureCarver {
     static final int GRAIN_BUILD_MARGIN = 12;
     static final int GRAIN_PASSES = 2;
     private static final int[][] DEBRIS_DIRS = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
-    static final int CARVE_VERT_REACH = FLOAT_VMARGIN + CARVE_ERODE_REACH;   // 17
+    static final int CARVE_VERT_REACH = FLOAT_VMARGIN + CARVE_ERODE_REACH;
     static final int CARVE_DIST_LAT_REACH = 6;
     static final int CARVE_DIST_VERT_REACH = 8;
     /** Fades the skirt in above the mask floor. At 6 the cut starts flush and reads as a straight base. */
@@ -94,7 +94,7 @@ public final class BeyondStructureCarver {
 
     static final int DT3_REACH = 6;
     static final double DT3_WARP_AMP = 2.0;
-    static final int DT3_CAP = DT3_REACH + (int) Math.ceil(DT3_WARP_AMP) + 1;   // = 9
+    static final int DT3_CAP = DT3_REACH + (int) Math.ceil(DT3_WARP_AMP) + 1;
 
     /** INVARIANT: {@code 0 <= FACE_ROUGH < DT3_REACH}. */
     static final double FACE_ROUGH_FREQ = 0.045;
@@ -133,7 +133,7 @@ public final class BeyondStructureCarver {
         if (BeyondEndChunkGenerator.simplexNoise == null) return 0;
         double n = 0.55 * BeyondEndChunkGenerator.simplexNoise.getValue(x * WARP_FREQ + 8192.0, y * WARP_FREQ_Y, z * WARP_FREQ - 8192.0)
                  + 0.45 * BeyondEndChunkGenerator.simplexNoise.getValue(x * WARP_FREQ_HI - 4096.0, y * WARP_FREQ_HI, z * WARP_FREQ_HI + 4096.0);
-        int w = (int) Math.round(WARP_MAX * 0.5 * (1.0 + n));   // n∈[-1,1] (0.55+0.45 weights) → w∈[0,WARP_MAX]
+        int w = (int) Math.round(WARP_MAX * 0.5 * (1.0 + n));
         return w < 0 ? 0 : (w > WARP_MAX ? WARP_MAX : w);
     }
 
@@ -229,7 +229,6 @@ public final class BeyondStructureCarver {
             int vertOut = y < lo[k] ? lo[k] - y : (y > hi[k] ? y - hi[k] : 0);
             boolean floorPlane = baseFloor != null && baseFloor[k] != Integer.MIN_VALUE && y == baseFloor[k];
             boolean subFlank = the_beyond$subFlank(k, dxz, lo, hi, dist, baseFloor, y, insideBox);
-            // fly fails open (no dt3 keeps the span carve), hug closes the island on this hull (no clear outside its volume)
             boolean flyBit = fly != null && fly[k];
             boolean hugBit = hug != null && hug[k];
             if (!flyBit && vertOut == 0 && (!dist[k] || d3[k] > DT3_CAP || d3[k] <= SPAN_DIST_CAP)) {
@@ -241,7 +240,6 @@ public final class BeyondStructureCarver {
                     if (rim > 0.0 && d2[k] <= (growLat + rim) * (growLat + rim)) rimHit = true;
                 }
             }
-            // run columns skip the ceiling apron but keep the dt3 skirt, a lower neighbour's roof plane is left to the ground
             boolean runBit = corr != null && corr[k];
             boolean baseDeck = (floorPlane && dxz[k] > 0) || subFlank;
             boolean capped = capTop != null && capTop[k] != Integer.MIN_VALUE && y <= capTop[k];
@@ -289,7 +287,6 @@ public final class BeyondStructureCarver {
                     r = r < 0 ? 0 : (r > FACE_ROUGH ? FACE_ROUGH : r);
                     int reachEff = DT3_REACH - r;
                     if (dd > reachEff) continue;
-                    // Only DT3_REACH whole-block rungs, so the face dithers between two with this cell's warp.
                     double sub = 0.5 + 0.5 * warp;
                     sub = sub < 0.0 ? 0.0 : (sub > 1.0 ? 1.0 : sub);
                     p = CARVE_DIST_AMP * (1.0 - the_beyond$smootherstep((dd - 0.5 + sub) / reachEff));
@@ -357,7 +354,6 @@ public final class BeyondStructureCarver {
     static final double RIM_PENALTY = 1.0e6;
     static final java.util.concurrent.atomic.LongAdder RIM_HITS = new java.util.concurrent.atomic.LongAdder();
 
-    // Striped, since every generation thread bumps these inside the carve's per-block loop.
     private static java.util.concurrent.atomic.LongAdder[] the_beyond$adders(int n) {
         java.util.concurrent.atomic.LongAdder[] a = new java.util.concurrent.atomic.LongAdder[n];
         for (int i = 0; i < n; i++) a[i] = new java.util.concurrent.atomic.LongAdder();
@@ -930,7 +926,7 @@ public final class BeyondStructureCarver {
                             else if (bulk == null) bulk = st;
                         } else if (d[1] > 0) {
                             if (level.getBlockState(p.set(nx, ny, nz)).isAir()) openAbove = true;
-                            else roofed = true;   // rock under a floor is bearing it, not grain
+                            else roofed = true;
                         }
                     }
                     if (!readable) continue;
@@ -1157,7 +1153,6 @@ public final class BeyondStructureCarver {
         BoundingBox env = start.getBoundingBox();
         BoundingBox baseBox = start.getPieces().isEmpty() ? null : start.getPieces().get(0).getBoundingBox();
         int pedLo = Integer.MAX_VALUE;
-        // A city's outer pieces sit on the start's box, so without this pad the visible faces get clipped.
         final int envPad = ENVELOPE_PAD;
         int oX = env.minX() - envPad, oZ = env.minZ() - envPad;
         int w = env.getXSpan() + 2 * envPad, d = env.getZSpan() + 2 * envPad;
@@ -1963,7 +1958,6 @@ public final class BeyondStructureCarver {
             cb.capTop[k] = the_beyond$roofCapTop(cb.mask[k], cb.colX[k], cb.colZ[k], cb.base[k], cb.hi[k]);
             if (cb.dxz[k] == 0 && cb.capTop[k] != Integer.MIN_VALUE && y > cb.hi[k] && y <= cb.capTop[k]) return false;
         }
-        // The envelope too, or the veto reads the cover as carved air and it keeps the default block.
         if (the_beyond$inSubFloorEnvelope(masks, cb, nBits, x, y, z)) return false;
         BeyondEndChunkGenerator.ColumnScratch s = BeyondEndChunkGenerator.SCRATCH.get();
         float dist = (float) Math.sqrt((double) x * x + (double) z * z);
@@ -1986,7 +1980,7 @@ public final class BeyondStructureCarver {
         final int nBits, nFnd, nLip;
         final int[] aFndGLo, aFndNatTop, aLipNatTop, aLipTop;
         final int beardYLo, beardYHi;
-        final int spanGrow;   // the height-independent sample, kept for the logs
+        final int spanGrow;
         final boolean anyDist;
         final boolean anyFloat;
         final int carveYLo, carveYHi;
@@ -2194,7 +2188,6 @@ public final class BeyondStructureCarver {
                     int keepHi = (sole != Integer.MIN_VALUE ? sole : mask.groundFloor()) - 1;
                     if (keepHi > pedHiY) pedHiY = keepHi;
                 }
-                // The plan's keep reaches past the box: the lift up to its cap, and the island beside a raised foot.
                 CityGroundPlan kept = mask.basePedestal && !mask.carveOnly ? mask.groundPlan() : null;
                 int keepTop = kept == null ? Integer.MIN_VALUE : kept.keepAt(globalX, globalZ);
                 if (keepTop != Integer.MIN_VALUE && !the_beyond$otherBoxAt(carveMasks, mask, globalX, globalZ)) {
@@ -2371,7 +2364,6 @@ public final class BeyondStructureCarver {
         final boolean anyFloat = the_beyond$anyFloating(bits, nBits);
         final int carveYLo = hasCarve ? cyLo - FLOAT_VMARGIN - CARVE_ERODE_REACH : 0;
         final int carveYHi = hasCarve ? cyHi + FLOAT_VMARGIN + CARVE_ERODE_REACH : 0;
-        // Only feeds a trace line, so it runs with TRACE on and stops once that line exists for this chunk.
         String buriedKey = BeyondGenDiagnostics.TRACE && DISTRIBUTED_SUBSURFACE_BURY && hasCarve && anyDist
                 && com.thebeyond.TheBeyond.LOGGER.isDebugEnabled()
                 ? "buried@" + (globalX >> 4) + "," + (globalZ >> 4) : null;
@@ -2408,7 +2400,6 @@ public final class BeyondStructureCarver {
             for (int k = 0; k < nBits; k++) {
                 if (!bits.dist[k] || bits.dxz[k] > ENVELOPE_LAT) continue;
                 if (bits.baseFloor[k] == Integer.MIN_VALUE || bits.lo[k] >= bits.baseFloor[k]) continue;
-                // pedestal footings are left to the pedestal (no wart), over a covered roof the flanks rise to the cover
                 if (bits.base[k] && bits.mask[k].basePedestal) continue;
                 int top = bits.capTop[k] != Integer.MIN_VALUE ? bits.capTop[k] : Math.min(bits.hi[k], bits.baseFloor[k] - 1);
                 if (top < bits.lo[k]) continue;

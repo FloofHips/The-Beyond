@@ -283,7 +283,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             globalHOffsetNoise = null;
             globalVOffsetNoise = null;
             globalCOffsetNoise = null;
-            activeTerrainParams = BeyondTerrainParams.DEFAULTS;
             seed = 1;
         }
     }
@@ -598,7 +597,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             }
 
             bbLoIdx[k] = lo;
-            bbT[k] = t * t * (3.0 - 2.0 * t);   // smoothstep
+            bbT[k] = t * t * (3.0 - 2.0 * t);
 
             frequencyMult *= LACUNARITY;
         }
@@ -712,7 +711,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return edgeGradient(shiftedY, normalizedNoise * densityModifier, dimMinY, dimMaxY);
     }
 
-    /** Factored out so the hot-loop air-gap skip can avoid the 8 (band-blend) / 4 simplex evals entirely. */
     static double computeNormalizedNoise(int shiftedY, double[] hScales, double[] vScales,
             int[] wrappedXs, int[] wrappedZs, int[] bbLoIdx, double[] bbT) {
         HashSimplexNoise noise = simplexNoise;
@@ -845,7 +843,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         int octave0Y;
         double octave0Value;
         boolean octave0Set;
-        // The carve reads the same cells' solidity many times per column, so each answer is kept until the next init.
         private int[] solidStamp = new int[0];
         private boolean[] solidMemo = new boolean[0];
         private int stamp;
@@ -1045,7 +1042,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                     float distanceFromOrigin = (float) Math.sqrt((double) globalX * globalX + (double) globalZ * globalZ);
 
                     if (distanceFromOrigin <= islandRadius + 50) {
-                        generateMainIsland(chunk, globalX, globalZ, distanceFromOrigin, islandRadius);
+                        generateMainIsland(chunk, globalX, globalZ, islandRadius);
                     }
 
                     else if (distanceFromOrigin >= 650) {
@@ -1059,29 +1056,24 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         });
     }
 
-    private void generateMainIsland(ChunkAccess chunk, int globalX, int globalZ, double distance, double islandRadius) {
-        islandRadius += 50;
-        int height = 40;
-        float threshold = 1;
+    private void generateMainIsland(ChunkAccess chunk, int globalX, int globalZ, double islandRadius) {
         BlockPos.MutableBlockPos mutable = MUTABLE.get();
 
         for (int y = 0; y <= 40; y++) {
-            double noiseValue = simplexNoise.getValue(globalX * 0.03, y * 0.1, globalZ * 0.03);
-            double noiseOctave = simplexNoise.getValue(globalX * 0.1, y * 0.1, globalZ * 0.1);
-
-            double finalNoise = noiseValue + noiseOctave * 0.2f;
-
-            if (y > 37) {
-                threshold = 1 - ((y - 37) / 3f);
-            }
-            else {
-                threshold = y / 35f;
-            }
-
-            if ((double) globalX * globalX + (double) y * y + (double) globalZ * globalZ <= islandRadius * islandRadius * (0.5 + 0.5 * finalNoise) * threshold) {
+            if (isMainIslandRock(globalX, y, globalZ, islandRadius + 50)) {
                 chunk.setBlockState(mutable.set(globalX, y + 20, globalZ), Blocks.END_STONE.defaultBlockState(), false);
             }
         }
+    }
+
+    private static boolean isMainIslandRock(int globalX, int y, int globalZ, double islandRadius) {
+        double noiseValue = simplexNoise.getValue(globalX * 0.03, y * 0.1, globalZ * 0.03);
+        double noiseOctave = simplexNoise.getValue(globalX * 0.1, y * 0.1, globalZ * 0.1);
+
+        double finalNoise = noiseValue + noiseOctave * 0.2f;
+        float threshold = y > 37 ? 1 - ((y - 37) / 3f) : y / 35f;
+
+        return (double) globalX * globalX + (double) y * y + (double) globalZ * globalZ <= islandRadius * islandRadius * (0.5 + 0.5 * finalNoise) * threshold;
     }
 
     private void generateFarlands(ChunkAccess chunk, int globalX, int globalZ) {
@@ -1118,7 +1110,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             if (m.carveOnly && globalX >= m.oX - 16 && globalX < m.oX + m.w + 16
                     && globalZ >= m.oZ - 16 && globalZ < m.oZ + m.d + 16) { suppressBeard = true; break; }
         }
-        // loops skip the 32-block zero bands at both ends, and the beard only lifts (its gouging half is left to the carve)
         final int loopStart = dimMinY + 33;
         final int loopEnd = dimMaxY - 32;
         final boolean noBeard = suppressBeard || beardEmpty;
@@ -1330,7 +1321,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             this.dt3 = dt3; this.dt3OX = dt3OX; this.dt3OZ = dt3OZ; this.dt3W = dt3W; this.dt3D = dt3D; this.dt3YLo = dt3YLo; this.dt3Layers = dt3Layers;
             this.baseBox = baseBox;
         }
-        // False when baseBox is null.
         boolean inBaseFootprint(int x, int z) {
             if (baseBox == null) return false;
             int m = BEARD_LAT_REACH;
@@ -1528,7 +1518,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             chebyshevDT3(occ3, dt3W, dt3D, dt3Layers, DT3_CAP);
             return occ3;
         }
-        // An occupied column whose solid span doesn't reach y is transparent at y (flood passes through).
         private static boolean wallAtY(long[] occ, int[] cLo, int[] cHi, int bit, int y) {
             if ((occ[bit >> 6] & (1L << (bit & 63))) == 0) return false;
             return cLo[bit] <= y && y <= cHi[bit];
@@ -1573,7 +1562,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                             int dzMax = (dL == 0) ? 0 : 1;
                             for (int dz = -1; dz <= dzMax; dz++) {
                                 int zz = z + dz; if (zz < 0 || zz >= d) continue;
-                                int dxMax = (dL == 0 && dz == 0) ? -1 : 1;   // dL==0,dz==0 → only dx=-1 (the in-row predecessor)
+                                int dxMax = (dL == 0 && dz == 0) ? -1 : 1;
                                 for (int dx = -1; dx <= dxMax; dx++) {
                                     int xx = x + dx; if (xx < 0 || xx >= w) continue;
                                     int v = (dist[(lz * d + zz) * w + xx] & 0xFF) + 1;
@@ -1597,7 +1586,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                             int dzMin = (dL == 0) ? 0 : -1;
                             for (int dz = dzMin; dz <= 1; dz++) {
                                 int zz = z + dz; if (zz < 0 || zz >= d) continue;
-                                int dxMin = (dL == 0 && dz == 0) ? 1 : -1;   // dL==0,dz==0 → only dx=+1 (the in-row successor)
+                                int dxMin = (dL == 0 && dz == 0) ? 1 : -1;
                                 for (int dx = dxMin; dx <= 1; dx++) {
                                     int xx = x + dx; if (xx < 0 || xx >= w) continue;
                                     int v = (dist[(lz * d + zz) * w + xx] & 0xFF) + 1;
@@ -1621,7 +1610,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             int cap = closeR + 1;
             int[] dist = new int[n];
             boolean[] wall = new boolean[n];
-            boolean[] inC = new boolean[n];   // morphological closing of the wall set at this y
+            boolean[] inC = new boolean[n];
             boolean[] reached = new boolean[n];
             int[] stack = new int[n];
             for (int y = gLo; y <= gHi; y++) {
@@ -1701,7 +1690,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             int i = x - oX, j = z - oZ;
             if (i >= 0 && i < w && j >= 0 && j < d) {
                 int bit = i + j * w;
-                if ((occ[bit >> 6] & (1L << (bit & 63))) != 0) return bit;   // occupied at (x,z)
+                if ((occ[bit >> 6] & (1L << (bit & 63))) != 0) return bit;
             }
             int best = reach + 1, bestBit = -1;
             for (int dz = -reach; dz <= reach; dz++) {
@@ -1725,7 +1714,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             if (x < oX - reach || x > oX + w - 1 + reach || z < oZ - reach || z > oZ + d - 1 + reach) return n;
             for (int r = 0; r <= reach; r++) {
                 for (int dz = -r; dz <= r; dz++) {
-                    boolean fullRow = (dz == -r || dz == r);  // top and bottom rows take every dx, middle rows only dx = ±r
+                    boolean fullRow = (dz == -r || dz == r);
                     int step = fullRow ? 1 : Math.max(1, 2 * r);
                     for (int dx = -r; dx <= r; dx += step) {
                         int xx = x + dx - oX, zz = z + dz - oZ;
@@ -1735,7 +1724,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                         oDxz[n] = r;
                         oD2[n] = dx * dx + dz * dz;
                         oLo[n] = colLo(bit); oHi[n] = colHi(bit); oGLo[n] = gLo; oSeat[n] = seated; oFilled[n] = isFilled(bit); oDist[n] = distributed;
-                        // distributed-gated so FLOATING/pure-SEATED stay base=false.
                         oBase[n] = distributed && inBaseFootprint(x + dx, z + dz);
                         oMask[n] = this;
                         oColX[n] = x + dx; oColZ[n] = z + dz;
@@ -1901,7 +1889,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     }
 
     public static final int STRUCT_FEATURE_MARGIN_DOWN = 6, STRUCT_FEATURE_MARGIN_UP = 2, STRUCT_FEATURE_MARGIN_LAT = 4;
-    /** Ground a gellid lake leaves between its fluid and any piece box. */
     public static final int LAKE_PIECE_SHORE = 2;
     public static boolean the_beyond$insideAnyPieceBox(List<CarveMask> masks, int x, int y, int z) {
         for (int i = 0, n = masks.size(); i < n; i++) {
@@ -1957,7 +1944,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     public static int islandBandBottom(int dimMinY) { return dimMinY + 64 - TERRAIN_Y_OFFSET + 1; }
     public static int islandBandTop(int dimMaxY) { return dimMaxY - TERRAIN_Y_OFFSET - 1; }
 
-    /** edgeGradient's factor on its own, so the air-gap skip can bound the peak density. */
     static double edgeGradientFactor(double y, int dimMinY, int dimMaxY) {
         final double bottomZeroY = dimMinY + 64;
         final double bottomFadeEnd = bottomZeroY + 64;
@@ -2020,7 +2006,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         double halfRange = (max - min) * 0.5;
         double nx = worldX * 0.000001;
         double nz = worldZ * 0.000001;
-        double noiseValue = noise.getValue(nx, nz, false); // in [-1, 1]
+        double noiseValue = noise.getValue(nx, nz, false);
         return mid + halfRange * atten * noiseValue;
     }
 
@@ -2094,6 +2080,27 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             return new NoiseColumn(minY, states);
         }
         return super.getBaseColumn(x, z, height, random);
+    }
+
+    /** Flags the rock fillFromNoise leaves in a column that no structure touches, from the bottom of the world up. */
+    public void naturalRock(int x, int z, LevelHeightAccessor height, RandomState random, boolean[] rock) {
+        computeNoisesIfNotPresent(random);
+        int minY = height.getMinBuildHeight();
+        BeyondTerrainStateInternal.setDimBounds(minY, height.getMaxBuildHeight());
+        Arrays.fill(rock, false);
+        float dist = (float) Math.sqrt((double) x * x + (double) z * z);
+        if (dist <= islandRadius + 50) {
+            for (int y = 0; y <= 40; y++) {
+                int i = y + 20 - minY;
+                if (i >= 0 && i < rock.length) rock[i] = isMainIslandRock(x, y, z, islandRadius + 50);
+            }
+        } else if (dist >= 650) {
+            ColumnScratch s = SCRATCH.get();
+            initColumnScratch(x, z, dist, s);
+            for (int i = 33; i < rock.length - 32; i++) {
+                rock[i] = the_beyond$placesStoneAt(minY + i, s, s.cycleHeight, s.threshold, 0.0, y -> 0.0, null);
+            }
+        }
     }
 
     @Override
@@ -2195,7 +2202,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             if (cp.x == 0 && cp.z == 0) {
                 BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
                 int top = chunk.getMaxBuildHeight() - 1;
-                int floor = 60; // first y above the central island dome top at (0,0)
+                int floor = 60;
                 net.minecraft.world.level.block.state.BlockState air = Blocks.AIR.defaultBlockState();
                 for (int y = top; y >= floor; y--) {
                     mpos.set(0, y, 0);

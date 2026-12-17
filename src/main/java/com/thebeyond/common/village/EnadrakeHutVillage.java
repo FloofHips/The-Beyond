@@ -269,7 +269,7 @@ public final class EnadrakeHutVillage {
     private boolean eval(ServerLevel level, BlockPos pos, EnadrakeHutBlockEntity be, EnadrakeVillages reg) {
         long pref = reg.resolve(preferred);
         if (pref != NONE && level.getBlockEntity(pos.below()) instanceof EnadrakeHutBlockEntity below && below.village.village(reg) == pref) {
-            join(be, reg, pref);
+            joinCovered(level, pos, be, reg, pref);
             return true;
         }
         Scan scan = new Scan(level, pos.getX() - JOIN_H, pos.getZ() - JOIN_H, pos.getX() + JOIN_H, pos.getZ() + JOIN_H);
@@ -293,7 +293,7 @@ public final class EnadrakeHutVillage {
             boolean ok = reach.reaches(from, box, target);
             if (cells.incomplete) return false;
             if (ok) {
-                join(be, reg, e.getLongKey());
+                joinCovered(level, pos, be, reg, e.getLongKey());
                 return true;
             }
         }
@@ -307,6 +307,12 @@ public final class EnadrakeHutVillage {
     private void join(EnadrakeHutBlockEntity be, EnadrakeVillages reg, long v) {
         preferred = NONE;
         enterContact(be, reg, reg.resolve(v), 0);
+    }
+
+    private void joinCovered(ServerLevel level, BlockPos pos, EnadrakeHutBlockEntity be, EnadrakeVillages reg, long v) {
+        join(be, reg, v);
+        Column col = Column.at(level, pos);
+        if (col != null) SeedCover.cover(level, reg, id, col.x, col.base, col.z);
     }
 
     private void enterContact(EnadrakeHutBlockEntity be, EnadrakeVillages reg, long v, int wait) {
@@ -526,6 +532,7 @@ public final class EnadrakeHutVillage {
         for (EnadrakeHutBlockEntity hut : col.floors) {
             if (hut.village.villageless()) hut.village.enterContact(hut, reg, f, 20 + level.random.nextInt(20));
         }
+        SeedCover.cover(level, reg, f, col.x, col.base, col.z);
         if (TRACE) TheBeyond.LOGGER.info("[villages] founded {} at {}", f, pos.toShortString());
     }
 

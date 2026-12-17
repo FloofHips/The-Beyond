@@ -48,6 +48,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import net.minecraft.resources.ResourceLocation;
 import com.thebeyond.common.worldgen.BeyondEndChunkGenerator;
+import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.core.Holder;
@@ -97,7 +98,6 @@ public class ModGameEvents {
         if (event.getEntity() instanceof ServerPlayer sp) syncAwarenessTo(sp);
     }
 
-    /** Sends the player's known set to their client - the shared world set in SHARED_WORLD mode, otherwise their own. */
     private static void syncAwarenessTo(ServerPlayer sp) {
         if (!BeyondAwareness.gateEnabled()) return;
         Set<ResourceLocation> snapshot;
@@ -110,7 +110,6 @@ public class ModGameEvents {
         PacketDistributor.sendToPlayer(sp, new GatedStructuresSyncPayload(HiddenContentFilter.gatedStructureMap(sp)));
     }
 
-    /** Once a second, unlock whatever gated stuff the player is carrying or standing in. */
     @SubscribeEvent
     public static void onPlayerDiscoverNearby(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
@@ -140,16 +139,19 @@ public class ModGameEvents {
         }
     }
 
-    private static final ResourceLocation MINED_FLAYER = ResourceLocation.fromNamespaceAndPath("creaturefeature", "minedflayer");
+    private static final Map<ResourceLocation, Integer> GROUND_WITHIN = Map.of(
+            ResourceLocation.fromNamespaceAndPath("creaturefeature", "minedflayer"), 3,
+            ResourceLocation.fromNamespaceAndPath("hedges_bestiary", "endgel"), 16);
 
     @SubscribeEvent
-    public static void onFlayerPosition(MobSpawnEvent.PositionCheck event) {
+    public static void onFlyerPosition(MobSpawnEvent.PositionCheck event) {
         Entity mob = event.getEntity();
-        if (!MINED_FLAYER.equals(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()))) return;
+        Integer reach = GROUND_WITHIN.get(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()));
+        if (reach == null) return;
         ServerLevelAccessor level = event.getLevel();
         if (!(level.getLevel().getChunkSource().getGenerator() instanceof BeyondEndChunkGenerator)) return;
         BlockPos.MutableBlockPos m = mob.blockPosition().mutable();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < reach; i++) {
             m.move(0, -1, 0);
             if (!level.getBlockState(m).getCollisionShape(level, m).isEmpty()) return;
         }

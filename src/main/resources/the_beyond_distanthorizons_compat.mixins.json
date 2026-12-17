@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "package": "com.thebeyond.mixin.compat.distanthorizons",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "the_beyond.refmap.json",
+  "mixins": [
+    "DhRoughSurfaceGeneratorMixin"
+  ],
+  "server": [],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

@@ -161,12 +161,10 @@ public final class PancakeScan {
                             ? footprintCoverage(wx, wz, y, radius, stride, BeyondTerrain::isSolidAt, flushTol)
                             : -1.0;
                     if (cov >= fraction) {
-                        // One seatY for the cap and the candidate so LAYER_BURY_DEPTH cannot drift. Callers read [0..2].
                         int seatY = y - LAYER_BURY_DEPTH;
                         if (seatY <= maxSeatY)
                             cands.add(new int[]{wx, seatY, wz,
                                     (topOfColumn ? 1 : LOWER_LAYER_WEIGHT) * coverageWeight(cov)});
-                        // Set regardless of the cap: it marks the terrain's top layer, not the caller's filter.
                         topOfColumn = false;
                     }
                 }

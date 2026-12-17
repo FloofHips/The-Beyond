@@ -12,6 +12,7 @@ public class BeyondConfig {
     public static ModConfigSpec.BooleanValue CLAMP_WEATHER_LIGHT_MAP;
     public static ModConfigSpec.BooleanValue ENABLE_CUSTOM_SKY;
     public static ModConfigSpec.BooleanValue ENABLE_MAIN_ISLAND_CLOUDS;
+    public static ModConfigSpec.BooleanValue RAISE_DH_VERTICAL_QUALITY;
 
     public static ModConfigSpec.BooleanValue MIRROR_OCCLUSION_MODEL_BASED;
     public static ModConfigSpec.BooleanValue HIDE_UNDISCOVERED_CONTENT;
@@ -158,6 +159,7 @@ public class BeyondConfig {
         ENABLE_CUSTOM_FOG = CLIENT_BUILDER
                 .comment("Enable custom atmospheric End fog.",
                         "When disabled, vanilla End fog is used (no custom distances or shape overrides).",
+                        "Distant Horizons also turns it off while it draws far terrain, unless its own vanilla fog option is on.",
                         "Default: true")
                 .translation(TheBeyond.MODID + ".config.enable_custom_fog")
                 .define("enableCustomFog", true);
@@ -182,6 +184,14 @@ public class BeyondConfig {
                         "Default: true")
                 .translation(TheBeyond.MODID + ".config.enable_swirling_clouds")
                 .define("enableSwirlingClouds", true);
+
+        RAISE_DH_VERTICAL_QUALITY = CLIENT_BUILDER
+                .comment("While you are in the End, raise Distant Horizons' vertical quality from Medium, its default, to High.",
+                        "At Medium it joins far islands to the floor with thin pillars. Leaving the End gives Medium back.",
+                        "Any other value, yours or one set by another mod, is left alone.",
+                        "Default: true")
+                .translation(TheBeyond.MODID + ".config.raise_dh_vertical_quality")
+                .define("raiseDistantHorizonsVerticalQuality", true);
         CLIENT_BUILDER.pop();
 
         CLIENT_BUILDER.comment("Pearl mirror reflection").push("mirror");
