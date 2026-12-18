@@ -40,8 +40,8 @@ public class MemoryBankMenu extends AbstractContainerMenu {
                 for (int col = 0; col < 3; col++) {
 
                     int idx = i * 12 + row * 3 + col;
-                    int x = -68 + col * 40 + i * 128;
-                    int y = 9 + row * 40;
+                    int x = 30 + col * 40 + i * 128;
+                    int y = 28 + row * 40;
 
                     addSlot(new BankSlot(idx, x, y));
                 }
@@ -50,12 +50,12 @@ public class MemoryBankMenu extends AbstractContainerMenu {
 
         for (int row = 0; row < 9; row++) {
             for (int col = 0; col < 3; col++) {
-                addSlot(new Slot(inv, 9 + col + row * 3, 187 + col * 18, 8 + row * 18));
+                addSlot(new Slot(inv, 9 + col + row * 3, 285 + col * 18, 27 + row * 18));
             }
         }
 
         for (int i = 0; i < 9; i++) {
-            addSlot(new Slot(inv, i, 245, 8 + i * 18));
+            addSlot(new Slot(inv, i, 343, 27 + i * 18));
         }
     }
 

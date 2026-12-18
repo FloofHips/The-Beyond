@@ -44,9 +44,6 @@ public class RefugeScreen extends AbstractContainerScreen<RefugeMenu> {
     static final ResourceLocation RIGHT = ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID,"textures/gui/container/refuge/right.png");
     static final ResourceLocation DOWN = ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID,"textures/gui/container/refuge/down.png");
 
-    protected int imageWidth = 176;
-    protected int imageHeight = 186;
-
     int MINX;
     int MAXX;
     int MINY;
@@ -59,10 +56,11 @@ public class RefugeScreen extends AbstractContainerScreen<RefugeMenu> {
 
     public RefugeScreen(RefugeMenu menu, Inventory playerInventory, Component title) {
         super(menu, playerInventory, title);
+        this.imageHeight = 186;
         this.titleLabelX = 8;
         this.titleLabelY = 6;
         this.inventoryLabelX = 8;
-        this.inventoryLabelY = this.imageHeight - 103;
+        this.inventoryLabelY = this.imageHeight - 93;
     }
 
     @Override
@@ -86,13 +84,13 @@ public class RefugeScreen extends AbstractContainerScreen<RefugeMenu> {
         MINY = j-1 + 49;
         MAXY = j-1 + 49;
 
-        addRenderableWidget(new RefugeScreenButton(this.leftPos + offset + 36, this.topPos - 4, (byte) 0, HUNGER_SPRITE, "Hunger"));
-        addRenderableWidget(new RefugeScreenButton(this.leftPos + offset + 6,  this.topPos + 26, (byte) 1, EXPLOSION_SPRITE, "Explosions"));
-        addRenderableWidget(new RefugeScreenButton(this.leftPos + offset + 66, this.topPos + 26, (byte) 2, MOB_SPAWN_SPRITE, "Mob spawns"));
-        addRenderableWidget(new RefugeScreenButton(this.leftPos + offset + 36, this.topPos + 56, (byte) 3, FALL_DAMAGE_SPRITE, "Fall damage"));
+        addRenderableWidget(new RefugeScreenButton(this.leftPos + offset + 36, this.topPos + 6, (byte) 0, HUNGER_SPRITE, "Hunger"));
+        addRenderableWidget(new RefugeScreenButton(this.leftPos + offset + 6,  this.topPos + 36, (byte) 1, EXPLOSION_SPRITE, "Explosions"));
+        addRenderableWidget(new RefugeScreenButton(this.leftPos + offset + 66, this.topPos + 36, (byte) 2, MOB_SPAWN_SPRITE, "Mob spawns"));
+        addRenderableWidget(new RefugeScreenButton(this.leftPos + offset + 36, this.topPos + 66, (byte) 3, FALL_DAMAGE_SPRITE, "Fall damage"));
 
-        addRenderableWidget(new DecisionScreenButton(this.leftPos + offset + 66, this.topPos + 56, false, CANCEL_SPRITE));
-        addRenderableWidget(new DecisionScreenButton(this.leftPos + offset + 6, this.topPos + 56, true, CONFIRM_SPRITE));
+        addRenderableWidget(new DecisionScreenButton(this.leftPos + offset + 66, this.topPos + 66, false, CANCEL_SPRITE));
+        addRenderableWidget(new DecisionScreenButton(this.leftPos + offset + 6, this.topPos + 66, true, CONFIRM_SPRITE));
     }
 
     private void renderPlayerPreview(GuiGraphics guiGraphics) {
@@ -106,7 +104,7 @@ public class RefugeScreen extends AbstractContainerScreen<RefugeMenu> {
 
         // GUI space has Y down like PlayerModel, so the raw model needs no flip
         guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(this.leftPos + 130, this.topPos - 9, 50.0);
+        guiGraphics.pose().translate(this.leftPos + 130, this.topPos + 1, 50.0);
         guiGraphics.pose().scale(55, 55, 55);
         guiGraphics.pose().mulPose(new Quaternionf().rotateY((float) Math.PI - 0.3f));
 

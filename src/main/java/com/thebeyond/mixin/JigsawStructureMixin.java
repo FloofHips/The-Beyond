@@ -236,7 +236,6 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         ChunkPos cp = context.chunkPos();
         boolean aside = fit.dx() != 0 || fit.dz() != 0;
         if (chosen == held && aside) {
-            // A refused sideways move still leaves the plain seat.
             if (BeyondGenDiagnostics.TRACE && BeyondGenDiagnostics.loggedMaskKeys.add("ground-seat-aside@" + key + "@" + cp.toLong())
                     && BeyondGenDiagnostics.loggedMaskKeys.size() <= 4000) {
                 com.thebeyond.TheBeyond.LOGGER.debug("[Beyond] held seat {} at chunk [{},{}]: not moved {},{} sideways because {},"
@@ -321,7 +320,6 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
             Structure.GenerationContext context,
             CallbackInfoReturnable<Optional<Structure.GenerationStub>> cir) {
         if (!BeyondTerrainState.isActive()) return;
-        // isActive() is global, this instanceof is what confines the branches below to Beyond's End
         if (!(context.chunkGenerator() instanceof BeyondEndChunkGenerator beg)) return;
         Structure self = (Structure) (Object) this;
         ChunkPos cp = context.chunkPos();
@@ -358,7 +356,6 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
             return;
         }
 
-        // Inside radius 650: central island + inner void, no valid pancake terrain to re-anchor onto.
         if (!farField) {
             cir.setReturnValue(Optional.empty());
             return;
@@ -374,9 +371,13 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
             }
             return;
         }
-        // Class F check must precede Class B: neither terraforms nor targets the surface step → deliberate void floater.
+        // Class F comes before class B: a jigsaw that neither terraforms nor targets the surface step floats on purpose.
         if (self.terrainAdaptation() == TerrainAdjustment.NONE
                 && self.step() != GenerationStep.Decoration.SURFACE_STRUCTURES) {
+            if (key != null && declared == null && !BeyondForeignStructureProfiles.isAutoFloatCarved(key)
+                    && the_beyond$belongsToEndBiome(self, beg)) {
+                BeyondForeignStructureProfiles.markAutoFloatCarved(key);
+            }
             the_beyond$logAuto(self, key, cp, "F", "FLOAT_PRESERVE");
             return;
         }
@@ -386,7 +387,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
                 beg, cp.x, cp.z, context.heightAccessor(), context.randomState(), self.biomes());
         if (spot == null) {
             the_beyond$logAuto(self, key, cp, "B", "REJECT_no_pancake");
-            cir.setReturnValue(Optional.empty());              // no fitting pancake in this cell → no structure
+            cir.setReturnValue(Optional.empty());
             return;
         }
         the_beyond$logAuto(self, key, cp, "B", "REANCHOR_SEATED y=" + spot[1]);
@@ -411,7 +412,6 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         int[] failedY = new int[MAX_LAYER_TRIES];
         double best = -1, bestFloor = -1;
         int roof = lh.getMaxBuildHeight() - this.dimensionPadding.top();
-        // A held seat that lost its tops to the roof, returned as is when no other layer holds the structure.
         Optional<Structure.GenerationStub> roofed = Optional.empty();
         BlockPos roofedLayer = null;
         int roofedY = 0;
@@ -612,7 +612,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         StructurePiecesBuilder builder = assembled.getPiecesBuilder();
         if (builder.isEmpty()) return null;
         return BeyondStructureArbiter.wouldYieldTo(self, key, builder.build().pieces(),
-                context.registryAccess().registryOrThrow(Registries.STRUCTURE));
+                (BeyondEndChunkGenerator) context.chunkGenerator(), context.registryAccess().registryOrThrow(Registries.STRUCTURE));
     }
 
     private static String the_beyond$lostNote(int lost, @org.jetbrains.annotations.Nullable ResourceLocation lostTo) {
@@ -757,7 +757,6 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         return the_beyond$isDeliberateFloater((Structure) (Object) this);
     }
 
-    /** Declared hanging: no terrain adaptation and a start height drawn from a range, not the projected surface. */
     private boolean the_beyond$isDeliberateFloater(Structure self) {
         return self.terrainAdaptation() == TerrainAdjustment.NONE
                 && this.startHeight.getType() != HeightProviderType.CONSTANT;
@@ -826,7 +825,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         try {
             BeyondTerrain.streamPancakeTops(x, z, minY, maxY).forEach(tops::add);
         } catch (Throwable t) {
-            return new ArrayList<>();   // unprimed/edge state → empty (caller falls back), never crash
+            return new ArrayList<>();
         }
         return tops;
     }

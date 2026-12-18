@@ -31,6 +31,7 @@ import com.thebeyond.client.renderer.ItemIconTextures;
 import com.thebeyond.common.block.blockentities.MirrorBlockEntity;
 import com.thebeyond.client.renderer.MirrorReflection;
 import com.thebeyond.common.block.blockentities.ProjectorBlockEntity;
+import com.thebeyond.client.compat.DistantHorizonsCompat;
 import com.thebeyond.client.compat.ShaderCompatLib;
 import com.thebeyond.compat.sodium.client.SodiumSecondaryView;
 import net.minecraft.client.Camera;
@@ -203,7 +204,6 @@ public class ModClientEvents {
                 });
     }
 
-    // Spawn placements live in common ModEvents: must fire on both sides, not just CLIENT.
 
     @SubscribeEvent
     public static void registerParticleProviders(RegisterParticleProvidersEvent event) {
@@ -351,26 +351,6 @@ public class ModClientEvents {
         event.register(ResourceLocation.withDefaultNamespace("the_end"), effects);
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
-    public static void onRenderFog(ViewportEvent.RenderFog event) {
-        Entity cameraEntity = event.getCamera().getEntity();
-        if (cameraEntity == null) return;
-        // enableCustomFog off leaves the vanilla End fog unchanged, the same gate as FogRendererMixin
-        if (cameraEntity.level().dimension() == Level.END && BeyondConfig.ENABLE_CUSTOM_FOG.get()) {
-            event.setCanceled(true);
-            event.setFogShape(FogShape.SPHERE);
-
-            float finalFog = finalEffectFog(event.getCamera());
-
-            float y = (float) cameraEntity.position().y;
-            // Floor at 30 keeps it valid at negative Y (Enderscape lowers End min to y=-64).
-
-            float fogEnd = Math.max((y*2 + 30) * finalFog, 30 * finalFog);
-            event.setFarPlaneDistance(fogEnd);
-            event.setNearPlaneDistance(Mth.lerp(bossFog,15 * finalFog,0));
-       }
-    }
-
     public static float finalEffectFog(Camera camera) {
         int type = doesMobEffectBlockSky(camera);
         if (type == 0) {
@@ -435,7 +415,6 @@ public class ModClientEvents {
         }
     }
 
-    // server-side Refuge, Totem and gameplay handlers live in ModGameEvents so dedicated servers register them
 
     @SubscribeEvent
     public static void onRenderNameTag(RenderNameTagEvent event) {
@@ -489,7 +468,6 @@ public class ModClientEvents {
             }
             @Override
             public ResourceLocation getStillTexture(FluidState state, BlockAndTintGetter getter, BlockPos pos) {
-                // overlay mods like Jade pass a null pos for fluid tooltips
                 if (pos == null) return STILL;
                 int offset = (getVoidWaveOffset(pos.getX(), pos.getY(), pos.getZ())) % 39;
                 return ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID,"block/gellid_void/gellid_void_" + Mth.abs(offset));
@@ -550,6 +528,11 @@ public class ModClientEvents {
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "camera_viewfinder"), new CameraViewfinderLayer());
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "ocarina"), new OcarinaOverlay());
         event.registerBelowAll(ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "snapshot"), new SnapshotScreen());
+    }
+
+    @SubscribeEvent
+    public static void followDistantHorizonsQuality(ClientTickEvent.Post event) {
+        DistantHorizonsCompat.followDimension(Minecraft.getInstance().level);
     }
 
     /** Clear the aim when the camera leaves the player's hands, else the viewfinder sticks on. */

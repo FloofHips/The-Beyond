@@ -66,7 +66,7 @@ public final class AutoHostWarmUp {
         BeyondEndChunkGenerator.the_beyond$templateManager = null;
     }
 
-    /** The attempt path's classes (JigsawStructureMixin's auto-anchor and ForeignGroundSeatMixin) read off the definition. */
+    /** Gives a type the class JigsawStructureMixin or ForeignGroundSeatMixin would give it, read from the definition alone. */
     static Kind classify(Structure s, ResourceLocation key, Set<Holder<Biome>> endBiomes) {
         String ns = key.getNamespace();
         if ("the_beyond".equals(ns) || "minecraft".equals(ns) || !inEnd(s, endBiomes)) return Kind.NONE;
@@ -80,7 +80,9 @@ public final class AutoHostWarmUp {
                 return prof == null ? Kind.PROJECTED : Kind.NONE;
             }
             if (declaredFloat) return Kind.NONE;
-            if (s.terrainAdaptation() == TerrainAdjustment.NONE && s.step() != GenerationStep.Decoration.SURFACE_STRUCTURES) return Kind.NONE;
+            if (s.terrainAdaptation() == TerrainAdjustment.NONE && s.step() != GenerationStep.Decoration.SURFACE_STRUCTURES) {
+                return prof == null ? Kind.FLOATER : Kind.NONE;
+            }
             return Kind.REANCHORED;
         }
         if (s instanceof EndCityStructure || s.terrainAdaptation() == TerrainAdjustment.NONE || overridesPlacement(s)) return Kind.NONE;

@@ -5,9 +5,11 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.thebeyond.BeyondConfig;
+import com.thebeyond.client.compat.DistantHorizonsCompat;
 import com.thebeyond.client.compat.NightVisionFogGuard;
 import com.thebeyond.client.event.ModClientEvents;
 import com.thebeyond.client.renderer.RenderFailureLog;
+import com.thebeyond.common.registry.BeyondFluids;
 import com.thebeyond.common.registry.BeyondTags;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -45,7 +47,17 @@ public class FogRendererMixin {
 
     @Inject(method = "setupFog", at = @At("HEAD"), cancellable = true)
     private static void theBeyond$forceEndFog(Camera camera, FogRenderer.FogMode fogMode, float farPlaneDistance, boolean shouldCreateFog, float partialTick, CallbackInfo ci) {
-        if (camera.getEntity() != null && camera.getEntity().level().dimension() == Level.END && BeyondConfig.ENABLE_CUSTOM_FOG.get()) {
+        if (camera.getEntity() == null) return;
+        Level level = camera.getEntity().level();
+        FluidState state = level.getFluidState(camera.getBlockPosition());
+        boolean submerged = camera.getPosition().y < (double) ((float) camera.getBlockPosition().getY() + state.getHeight(level, camera.getBlockPosition()));
+        boolean customFog = level.dimension() == Level.END && BeyondConfig.ENABLE_CUSTOM_FOG.get() && !DistantHorizonsCompat.clearsFog();
+        if (submerged && state.getFluidType() == BeyondFluids.GELLID_VOID_TYPE.get() && !customFog) {
+            IClientFluidTypeExtensions.of(state).modifyFogRender(camera, fogMode, farPlaneDistance, partialTick, 0, 10, FogShape.SPHERE);
+            ci.cancel();
+            return;
+        }
+        if (customFog) {
             float fogEndMultiplier = 1;
             float fogNearMultiplier = 1;
             float finalFog = ModClientEvents.finalEffectFog(camera);
@@ -75,9 +87,7 @@ public class FogRendererMixin {
             RenderSystem.setShaderFogStart(Mth.lerp(ModClientEvents.bossFog,15 * finalFog * theBeyond$fogNearAddon,0));
             RenderSystem.setShaderFogEnd(Mth.lerp(ModClientEvents.bossFog,fogEnd,90));
 
-
-            FluidState state = camera.getEntity().level().getFluidState(camera.getBlockPosition());
-            if (camera.getPosition().y < (double) ((float) camera.getBlockPosition().getY() + state.getHeight(camera.getEntity().level(), camera.getBlockPosition())))
+            if (submerged)
                 IClientFluidTypeExtensions.of(state).modifyFogRender(camera, fogMode, distance/16, partialTick, 0, 10, FogShape.SPHERE);
 
             ci.cancel();

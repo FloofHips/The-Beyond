@@ -133,7 +133,7 @@ class LandRateVoidBiomeTest {
 
     private BeyondEndBiomeSource source(List<Holder<Biome>> landRate) {
         return new BeyondEndBiomeSource(land, List.of(), Optional.empty(), voids, List.of(), landRate,
-                biome("center"), biome("bottom"), BeyondTerrainParams.DEFAULTS);
+                biome("center"), biome("bottom"), Optional.empty(), BeyondTerrainParams.DEFAULTS);
     }
 
     private static Holder<Biome> biome(String name) {

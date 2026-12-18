@@ -7,7 +7,6 @@ import com.thebeyond.api.worldgen.FeatureGuard;
 import com.thebeyond.common.worldgen.BeyondEndChunkGenerator;
 import com.thebeyond.common.worldgen.BeyondGenDiagnostics;
 import com.thebeyond.common.worldgen.BeyondStructureArbiter;
-import net.minecraft.core.registries.Registries;
 import com.thebeyond.common.worldgen.BeyondStructureCarver;
 import com.thebeyond.common.worldgen.FloatingFeatureGuard;
 import net.minecraft.world.level.ChunkPos;
@@ -40,33 +39,27 @@ public abstract class FeatureGuardMixin {
                     List<BeyondEndChunkGenerator.CarveMask> pre =
                             gen.the_beyond$collectCarveMasks(structureManager, chunk.getPos());
                     if (!pre.isEmpty()) {
-                        BeyondStructureArbiter.arbitrateBeforePlacement(chunk, structureManager,
-                                level.registryAccess().registryOrThrow(Registries.STRUCTURE),
-                                gen.the_beyond$knownStarts());
+                        BeyondStructureArbiter.arbitrate(level, chunk, gen.the_beyond$knownStarts());
                         debrisGen = gen;
                         debrisMasks = pre;
-                        // The knees go in first, so the sweeps below count them as island, and after the arbiter's vetoes.
+                        // The knees go in after the arbiter's vetoes and before the sweeps, which then count them as island.
                         com.thebeyond.common.worldgen.BunkerKnee.fill(level, chunk, gen.the_beyond$collectCarveMasks(structureManager, chunk.getPos()));
                         debrisSnapshot = gen.the_beyond$snapshotCarveTerrain(chunk, pre);
                         the_beyond$sweepDebris(gen, level, chunk, pre, debrisSnapshot);
                     }
                 } catch (Throwable ignored) { }
-                // Vanilla skips chunks outside a large structure's reference window (a station's far tower), so build them here.
                 try { gen.the_beyond$placeUnreferencedCarveStructures(level, structureManager, chunk); }
-                catch (Throwable ignored) { /* fail-soft: a missed far build, never a crash */ }
+                catch (Throwable ignored) { }
                 try {
                     ChunkPos cp = chunk.getPos();
-                    // the whole erodable band, since erosion is noisy and a feature on a cut column would float
                     List<BeyondEndChunkGenerator.CarveMask> masks = gen.the_beyond$collectCarveMasks(structureManager, cp);
                     if (!masks.isEmpty()) {
                         final int loY = BeyondTerrainState.getDimMinY() + 33;
-                        final int hiY = BeyondTerrainState.getDimMaxY() - 32;
-                        // prefilter, then veto only where the carve removed terrain, so a nearby intact island stays decorated
-                        FeatureGuard.setVolume((x, y, z) -> y >= loY && y < hiY
+                        // veto only where the carve removed terrain, so a nearby intact island stays decorated
+                        FeatureGuard.setVolume((x, y, z) -> y >= loY
                                 && BeyondStructureCarver.the_beyond$guardOutsideDist(masks, x, y, z)
                                         <= BeyondStructureCarver.CARVE_ERODE_REACH
                                 && BeyondStructureCarver.the_beyond$carveRemovedAirAt(masks, x, y, z));
-                        // no gellid pool inside a carve footprint, and a cleared feature never overwrites a piece
                         FeatureGuard.setStructureVolume((x, y, z) ->
                                 BeyondEndChunkGenerator.the_beyond$insideAnyStructureFootprint(masks, x, y, z));
                         FeatureGuard.setPieceVolume((x, y, z) ->
@@ -79,7 +72,6 @@ public abstract class FeatureGuardMixin {
                 }
             }
             original.call(level, chunk, structureManager);
-            // sweep the rock that template air severed, then drop base-less parts of features the guard cut
             if (debrisSnapshot != null) {
                 the_beyond$sweepDebris(debrisGen, level, chunk, debrisMasks, debrisSnapshot);
             }

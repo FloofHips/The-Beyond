@@ -58,10 +58,9 @@ public final class PancakeScan {
         if (cached != null) return cached.length == 3 ? cached : null;
 
         int[] result = compute(gen, chunkX, chunkZ, level, rs, structureBiomes);
-        if (SPOT_CACHE.size() < CACHE_LIMIT) {
-            SPOT_CACHE.put(key, result != null ? result : NO_SPOT);
-        }
-        if (result != null && FIRST_SPOT.size() < CACHE_LIMIT) FIRST_SPOT.putIfAbsent(chunk, result);
+        if (SPOT_CACHE.size() >= CACHE_LIMIT) clearCache();
+        SPOT_CACHE.put(key, result != null ? result : NO_SPOT);
+        if (result != null) FIRST_SPOT.putIfAbsent(chunk, result);
         return result;
     }
 
@@ -147,6 +146,7 @@ public final class PancakeScan {
         java.util.List<int[]> cands = new java.util.ArrayList<>();
         for (int[] s : SAMPLES) {
             int wx = (chunkX << 4) + s[0], wz = (chunkZ << 4) + s[1];
+            if (!columnHoldsBiome(gen, wx, wz, level, rs, structureBiomes)) continue;
             NoiseColumn col = gen.getBaseColumn(wx, wz, level, rs);
             int airRun = 0;
             boolean topOfColumn = true;
@@ -161,12 +161,10 @@ public final class PancakeScan {
                             ? footprintCoverage(wx, wz, y, radius, stride, BeyondTerrain::isSolidAt, flushTol)
                             : -1.0;
                     if (cov >= fraction) {
-                        // One seatY for the cap and the candidate so LAYER_BURY_DEPTH cannot drift. Callers read [0..2].
                         int seatY = y - LAYER_BURY_DEPTH;
                         if (seatY <= maxSeatY)
                             cands.add(new int[]{wx, seatY, wz,
                                     (topOfColumn ? 1 : LOWER_LAYER_WEIGHT) * coverageWeight(cov)});
-                        // Set regardless of the cap: it marks the terrain's top layer, not the caller's filter.
                         topOfColumn = false;
                     }
                 }
@@ -344,6 +342,7 @@ public final class PancakeScan {
     private static int scanForMatchingPancake(ChunkGenerator gen, int x, int z,
                                                 LevelHeightAccessor level, RandomState rs,
                                                 HolderSet<Biome> structureBiomes) {
+        if (!columnHoldsBiome(gen, x, z, level, rs, structureBiomes)) return Integer.MIN_VALUE;
         NoiseColumn col = gen.getBaseColumn(x, z, level, rs);
         boolean inAir = true;
         int minY = level.getMinBuildHeight();
@@ -371,6 +370,15 @@ public final class PancakeScan {
             }
         }
         return Integer.MIN_VALUE;
+    }
+
+    private static boolean columnHoldsBiome(ChunkGenerator gen, int x, int z, LevelHeightAccessor level, RandomState rs,
+                                            HolderSet<Biome> structureBiomes) {
+        if (structureBiomes == null) return true;
+        for (int qy = (level.getMaxBuildHeight() - 1) >> 2; qy >= level.getMinBuildHeight() >> 2; qy--) {
+            if (structureBiomes.contains(gen.getBiomeSource().getNoiseBiome(x >> 2, qy, z >> 2, rs.sampler()))) return true;
+        }
+        return false;
     }
 
     private static boolean hasLateralSupport(ChunkGenerator gen, int x, int z, int surfaceY,

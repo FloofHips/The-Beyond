@@ -10,6 +10,8 @@ import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.*;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.thebeyond.TheBeyond;
+import com.thebeyond.common.registry.BeyondTags;
+import com.thebeyond.internal.worldgen.BeyondTerrainStateInternal;
 import com.thebeyond.util.VoronoiNoise;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
@@ -28,7 +30,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** End biome source with a ResourceLocation codec, homogeneousList throws on save, unknown biomes drop at decode. */
+/** End biome source that stores biomes by ResourceLocation (homogeneousList throws on save) and drops unknown ones on load. */
 public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeSourceApi {
     private Supplier<VoronoiNoise> voronoiNoise;
     private static final Codec<List<Holder<Biome>>> LENIENT_BIOME_LIST = new Codec<>() {
@@ -118,6 +120,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                             .forGetter(source -> source.landRateVoidBiomeList),
                     LENIENT_BIOME.fieldOf("center_biome").forGetter(source -> source.centerBiome),
                     LENIENT_BIOME.fieldOf("bottom_biome").forGetter(source -> source.bottomBiome),
+                    LENIENT_BIOME.optionalFieldOf("farlands_bottom_biome").forGetter(source -> source.farlandsBottomBiome),
                     BeyondTerrainParams.FULL_CODEC.optionalFieldOf("terrain_params", BeyondTerrainParams.DEFAULTS)
                             .forGetter(source -> source.terrainParams)
             ).apply(instance, BeyondEndBiomeSource::new)
@@ -135,7 +138,9 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
     private final List<Holder<Biome>> landRateVoidBiomeList;
     private final Holder<Biome> centerBiome;
     private final Holder<Biome> bottomBiome;
-    /** Effective values live in {@link BeyondEndChunkGenerator#activeTerrainParams}, written by this constructor. */
+    private final Optional<Holder<Biome>> farlandsBottomBiome;
+    private volatile Holder<Biome> activeBottom;
+    private volatile Holder<Biome> activeFarlandsBottom;
     private final BeyondTerrainParams terrainParams;
     private Set<Holder<Biome>> allBiomes;
     private final boolean farlandsGateActive;
@@ -156,6 +161,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                                 List<Holder<Biome>> innerVoidBiomes,
                                 List<Holder<Biome>> landRateVoidBiomes,
                                 Holder<Biome> centerBiome, Holder<Biome> bottomBiome,
+                                Optional<Holder<Biome>> farlandsBottomBiome,
                                 BeyondTerrainParams terrainParams) {
         super();
         this.taintedEndBiomeList = new ArrayList<>(taintedEndBiomes.stream()
@@ -171,6 +177,9 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         this.landRateVoidBiomeList = landRateVoidBiomes;
         this.centerBiome = centerBiome;
         this.bottomBiome = bottomBiome;
+        this.farlandsBottomBiome = farlandsBottomBiome;
+        this.activeBottom = bottomBiome;
+        this.activeFarlandsBottom = farlandsBottomBiome.orElse(null);
         this.terrainParams = terrainParams;
 
         this.farlandsGateActive = farlandsZBoundary.isPresent() && !farlandsBiomeList.isEmpty();
@@ -183,6 +192,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                 .addAll(landRateVoidBiomeList)
                 .add(centerBiome)
                 .add(bottomBiome)
+                .addAll(farlandsBottomBiome.stream().toList())
                 .build();
 
         // Published here (not lazily) so misconfigured terrain_params fail at world-load, not mid-generation.
@@ -201,7 +211,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                     terrainParams.wrapRange(), terrainParams.warpAmplitude(), terrainParams.warpScale());
         }
         rebuildPoolMasks();
-        // terrain state is not set here, CreateWorldScreen builds this even without the pack, BeyondCoreLifecycle sets it
+        // the terrain state is left to BeyondCoreLifecycle, as CreateWorldScreen builds this source even without the pack
     }
 
     @Override
@@ -245,6 +255,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                 .addAll(landRateVoidBiomeList)
                 .add(centerBiome)
                 .add(bottomBiome)
+                .addAll(farlandsBottomBiome.stream().toList())
                 .build();
 
         Set<Holder<Biome>> finalBiomes = allBiomes;
@@ -274,12 +285,13 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         if (distanceFromO <= 116)
             return centerBiome;
 
-        if (blockY < BeyondTerrainState.getDimMinY() + 10)
-            return bottomBiome;
+        if (blockY < BeyondTerrainState.getDimMinY() + 10) {
+            Holder<Biome> bottom = bottomBiomeAt(blockZ);
+            if (bottom != null) return bottom;
+        }
 
         if (BeyondEndChunkGenerator.biomeSimplexNoise == null) return centerBiome;
 
-        // Inside 690 radius, skip getTerrainDensity (the costliest call here) entirely.
         if (distanceFromO <= 690) {
             if (innerVoidBiomeList.isEmpty()) return centerBiome;
             int inner_void_index = selectBiome(blockX, blockY, blockZ, innerVoidBiomeList);
@@ -305,6 +317,10 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         }
 
         // solid columns only, so a macro region never smears onto void columns near the_paths floor
+        return landBiome(blockX, blockY, blockZ);
+    }
+
+    private Holder<Biome> landBiome(int blockX, int blockY, int blockZ) {
         Holder<Biome> reefMacro = BeyondMacroRegions.queryAt(blockX, blockZ);
         if (reefMacro != null) return reefMacro;
 
@@ -315,6 +331,15 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         if (solidPool.isEmpty()) return centerBiome;
         int solid_index = selectBiome(blockX, blockY, blockZ, solidPool);
         return solidPool.get(solid_index);
+    }
+
+    private Holder<Biome> bottomBiomeAt(int blockZ) {
+        return farlandsGateActive && blockZ < farlandsZBoundary.get() ? activeFarlandsBottom : activeBottom;
+    }
+
+    public boolean hasAuroraciteFloor(int blockX, int blockZ) {
+        Holder<Biome> bottom = bottomBiomeAt(blockZ);
+        return bottom != null && bottom.is(BeyondTags.HAS_AURORACITE_FLOOR);
     }
 
     private int selectBiome(int x, int y, int z, List<Holder<Biome>> biomePool) {
@@ -354,7 +379,6 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         return mask.enabled()[(int) Math.floorMod(h ^ (h >>> 32), (long) mask.enabled().length)];
     }
 
-    /** The land-rate void biome of this cell, or null: each takes one void cell in (enabled land biomes + their count). */
     private Holder<Biome> landRateVoidBiome(long cellId) {
         LandRateDraw draw = landRateDraw;
         if (draw == null) return null;
@@ -368,16 +392,35 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
     public int disableBiomes(Collection<ResourceKey<Biome>> keys) {
         Set<ResourceKey<Biome>> pooled = Stream.of(taintedEndBiomeList, farlandsBiomeList, outerVoidBiomeList, innerVoidBiomeList)
                 .flatMap(List::stream).flatMap(h -> h.unwrapKey().stream()).collect(Collectors.toSet());
+        Set<ResourceKey<Biome>> bottoms = Stream.concat(Stream.of(bottomBiome), farlandsBottomBiome.stream())
+                .flatMap(h -> h.unwrapKey().stream()).collect(Collectors.toSet());
         int added = 0;
         for (ResourceKey<Biome> key : keys) {
-            if (pooled.contains(key)) {
-                if (disabledBiomes.add(key)) added++;
-            } else if (key.equals(centerBiome.unwrapKey().orElse(null)) || key.equals(bottomBiome.unwrapKey().orElse(null))) {
-                TheBeyond.LOGGER.warn("[TheBeyond] {} is the End's center or bottom biome and cannot be disabled", key.location());
+            if (pooled.contains(key) || bottoms.contains(key)) {
+                if (!disabledBiomes.add(key)) continue;
+                added++;
+                if (bottoms.contains(key)) {
+                    TheBeyond.LOGGER.warn("[TheBeyond] Bottom biome {} disabled: no auroracite floor under it, and none of its structures or mobs",
+                            key.location());
+                }
+            } else if (key.equals(centerBiome.unwrapKey().orElse(null))) {
+                TheBeyond.LOGGER.warn("[TheBeyond] {} is the End's center biome and cannot be disabled", key.location());
             }
         }
+        activeBottom = isDisabled(bottomBiome) ? null : bottomBiome;
+        activeFarlandsBottom = farlandsBottomBiome.filter(b -> !isDisabled(b)).orElse(null);
         rebuildPoolMasks();
         return added;
+    }
+
+    /** Turns off the biomes a datapack lists in the_beyond:disabled_biomes, read at server start only (a /reload skips it). */
+    public static int disableTagged(BiomeSource source, Optional<? extends HolderSet<Biome>> listed) {
+        if (!(source instanceof BeyondEndBiomeSource beyond) || listed.isEmpty() || listed.get().size() == 0) return 0;
+        List<ResourceKey<Biome>> keys = listed.get().stream().flatMap(h -> h.unwrapKey().stream()).toList();
+        int off = beyond.disableBiomes(keys);
+        TheBeyond.LOGGER.warn("[TheBeyond] {} turned off {} of {} End biome(s), progression may break: {}",
+                BeyondTags.DISABLED_BIOMES.location(), off, keys.size(), keys.stream().map(ResourceKey::location).toList());
+        return off;
     }
 
     private void rebuildPoolMasks() {
@@ -439,7 +482,6 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         return taintedEndBiomeList.get(idx);
     }
 
-    /** Looks both ways so /locate biome finds Voronoi-cell biomes at air positions getNoiseBiome calls void. */
     @Override
     public Pair<BlockPos, Holder<Biome>> findClosestBiome3d(
             BlockPos origin, int radius, int horizontalStep, int verticalStep,
@@ -450,10 +492,14 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         int qRadius = radius >> 2;
         int qHorizStep = Math.max(1, horizontalStep >> 2);
         int qVertStep = Math.max(1, verticalStep >> 2);
+        int reach = 4 * Math.max(1, qVertStep / 2);
         int blockMinStep = Math.min(qHorizStep, qVertStep) * 4;
         int maxShell = Math.max(
                 (qRadius + qHorizStep - 1) / qHorizStep,
                 (qRadius + qVertStep - 1) / qVertStep);
+
+        BeyondTerrainStateInternal.setDimBounds(level.getMinBuildHeight(), level.getMaxBuildHeight());
+        BeyondEndChunkGenerator.ColumnScratch column = new BeyondEndChunkGenerator.ColumnScratch();
 
         Pair<BlockPos, Holder<Biome>> best = null;
         long bestDistSq = Long.MAX_VALUE;
@@ -484,26 +530,33 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                         int targetQz = qz + zi;
                         int blockX = QuartPos.toBlock(targetQx);
                         int blockZ = QuartPos.toBlock(targetQz);
-
-                        Holder<Biome> matched = null;
-                        Holder<Biome> regular = this.getNoiseBiome(targetQx, targetQy, targetQz, sampler);
-                        if (filter.test(regular)) {
-                            matched = regular;
-                        } else {
-                            float dist = (float) Math.sqrt((double) blockX * blockX + (double) blockZ * blockZ);
-                            if (dist > 690.0f) {
-                                Holder<Biome> voronoi = this.voronoiCellBiomeIgnoringDensity(blockX, blockY, blockZ);
-                                if (filter.test(voronoi)) matched = voronoi;
-                            }
-                        }
-                        if (matched == null) continue;
-
                         long dx = blockX - origin.getX();
-                        long dy = blockY - origin.getY();
                         long dz = blockZ - origin.getZ();
+                        long dyMin = Math.max(0, Math.max(blockY - reach - origin.getY(), origin.getY() - blockY - 2 * reach - 1));
+                        if (dx * dx + dz * dz + dyMin * dyMin >= bestDistSq) continue;
+
+                        int foundY = blockY;
+                        Holder<Biome> matched = this.getNoiseBiome(targetQx, targetQy, targetQz, sampler);
+                        float dist = (float) Math.sqrt((double) blockX * blockX + (double) blockZ * blockZ);
+                        Holder<Biome> land = dist > 690.0f && blockY >= BeyondTerrainState.getDimMinY() + 10
+                                && BeyondEndChunkGenerator.biomeSimplexNoise != null ? landBiome(blockX, blockY, blockZ) : null;
+                        if (land != null && filter.test(land)) {
+                            foundY = solidPointNear(blockX, blockY, blockZ, dist, reach, filter, sampler, level, column);
+                            if (foundY != Integer.MIN_VALUE) {
+                                matched = this.getNoiseBiome(targetQx, QuartPos.fromBlock(foundY), targetQz, sampler);
+                            } else if (matched == land || !filter.test(matched)) {
+                                continue;
+                            } else {
+                                foundY = blockY;
+                            }
+                        } else if (!filter.test(matched)) {
+                            continue;
+                        }
+
+                        long dy = foundY - origin.getY();
                         long distSq = dx * dx + dy * dy + dz * dz;
                         if (distSq < bestDistSq) {
-                            best = Pair.of(new BlockPos(blockX, blockY, blockZ), matched);
+                            best = Pair.of(new BlockPos(blockX, foundY, blockZ), matched);
                             bestDistSq = distSq;
                         }
                     }
@@ -516,5 +569,27 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
             }
         }
         return best;
+    }
+
+    private int solidPointNear(int x, int y, int z, float dist, int reach, Predicate<Holder<Biome>> filter,
+                               Climate.Sampler sampler, LevelReader level, BeyondEndChunkGenerator.ColumnScratch column) {
+        int minY = Math.max(level.getMinBuildHeight(), BeyondTerrainState.getDimMinY() + 10);
+        int maxY = level.getMaxBuildHeight() - 1;
+        int qx = QuartPos.fromBlock(x);
+        int qz = QuartPos.fromBlock(z);
+        BeyondEndChunkGenerator.initColumnScratch(x, z, dist, column);
+        for (int d = 0; d <= reach; d++) {
+            for (int side = d == 0 ? 1 : -1; side <= 1; side += 2) {
+                int solid = y + side * d;
+                if (solid < minY || solid > maxY || !BeyondEndChunkGenerator.isSolidTerrainScratch(solid, column)) continue;
+                if (!filter.test(this.getNoiseBiome(qx, QuartPos.fromBlock(solid), qz, sampler))) continue;
+                int top = solid;
+                while (top < maxY && top - solid < reach && BeyondEndChunkGenerator.isSolidTerrainScratch(top + 1, column)) top++;
+                if (top < maxY && !BeyondEndChunkGenerator.isSolidTerrainScratch(top + 1, column)
+                        && filter.test(this.getNoiseBiome(qx, QuartPos.fromBlock(top + 1), qz, sampler))) return top + 1;
+                return filter.test(this.getNoiseBiome(qx, QuartPos.fromBlock(top), qz, sampler)) ? top : solid;
+            }
+        }
+        return Integer.MIN_VALUE;
     }
 }

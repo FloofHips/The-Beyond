@@ -11,8 +11,13 @@ import com.thebeyond.common.block.blockentities.RefugeBlockEntity;
 import com.thebeyond.common.block.blockstates.HutHeightProperty;
 import com.thebeyond.common.item.components.Components;
 import com.thebeyond.common.registry.*;
+import com.thebeyond.common.village.EnadrakeHutVillage;
+import com.thebeyond.common.village.EnadrakeVillages;
 import com.thebeyond.util.ColorUtils;
 import com.thebeyond.util.TeleportUtils;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.Direction;
@@ -22,6 +27,7 @@ import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -40,6 +46,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.*;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
+import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -78,8 +85,22 @@ public class EnadrakeEntity extends PathfinderMob {
     private boolean insideHut = false;
     private BlockPos hutPosition = null;
     private int inHutTime = 0;
+    private long restUntil = 0;
+    public static final String VILLAGE_TAG = "VillageId";
+    private static final int AREA_H = 15, AREA_V = 10;
+    private static final int VILLAGE_REACH = 48, VILLAGE_LEAVE = 1200;
+    private static final long[] NO_HUTS = new long[0];
+    private long villageId = EnadrakeVillages.NONE;
+    private int villageAway;
+    private long[] villageHuts = NO_HUTS;
+    private boolean outsideVillage;
+    private boolean villageChecked;
+    private double lastHomeDist = Double.MAX_VALUE;
+    private boolean wasLeashed;
     private static boolean loggedGriefBypass;
     private static boolean loggedGriefRespected;
+    private static boolean lootHookChecked;
+    private boolean lootHookSeen;
 
      private boolean fleeToHut = false;
      public boolean shouldFleeToHut() { return fleeToHut; }
@@ -99,7 +120,9 @@ public class EnadrakeEntity extends PathfinderMob {
         this.goalSelector.addGoal(0, new EnadrakeBuildRefugeGoal(this, 1.2, 10, 10));
         this.goalSelector.addGoal(1, new EnadrakeEnterHutGoal(this, 1.2, 15, 10));
         this.goalSelector.addGoal(1, new EnadrakeHarvestGoal(this, 1.5, 15, 6));
-        this.goalSelector.addGoal(2, new RandomStrollGoal(this, 1));
+        this.goalSelector.addGoal(2, new EnadrakeReturnToVillageGoal());
+        this.goalSelector.addGoal(2, new MoveTowardsRestrictionGoal(this, 1));
+        this.goalSelector.addGoal(2, new EnadrakeStrollGoal());
         this.goalSelector.addGoal(2, new RandomLookAroundGoal(this));
         this.goalSelector.addGoal(0, new EnadrakeHurtGoal(this, 1.5));
         this.goalSelector.addGoal(0, new LookAtPlayerGoal(this, Player.class, 3f));
@@ -126,6 +149,43 @@ public class EnadrakeEntity extends PathfinderMob {
     public BlockPos getHutPosition() { return hutPosition; }
     public void setHutPosition(BlockPos pos) { this.hutPosition = pos; }
     public int getInHutTime() { return inHutTime; }
+    public boolean isResting() {
+        long left = restUntil - level().getGameTime();
+        return left > 0 && left <= BeyondConfig.ENADRAKE_REST_LIMIT;
+    }
+    public long getVillageId() {
+        return villageId;
+    }
+
+    public boolean isOutsideVillage() {
+        return outsideVillage;
+    }
+
+    public void setVillageId(long id) {
+        villageId = id;
+        villageAway = 0;
+        villageChecked = false;
+    }
+
+    public long villageOf(EnadrakeVillages reg) {
+        long v = reg.resolve(villageId);
+        return v != EnadrakeVillages.NONE && reg.exists(v) ? v : EnadrakeVillages.NONE;
+    }
+
+    public void settleHome(ServerLevel level, BlockPos hut) {
+        if (hutPosition != null) {
+            EnadrakeVillages reg = EnadrakeVillages.get(level);
+            long v = villageOf(reg);
+            if (v != EnadrakeVillages.NONE && reg.hutVillage(hutPosition.asLong()) == v) return;
+        }
+        hutPosition = hut.immutable();
+    }
+
+    public void startRest() {
+        int min = BeyondConfig.ENADRAKE_REST_MIN_TICKS.get();
+        int max = Math.max(min, BeyondConfig.ENADRAKE_REST_MAX_TICKS.get());
+        restUntil = level().getGameTime() + random.nextIntBetweenInclusive(min, max);
+    }
     public void setInHutTime(int time) { this.inHutTime = time; }
 
     @Override
@@ -136,6 +196,9 @@ public class EnadrakeEntity extends PathfinderMob {
             tag.putLong("HutPosition", hutPosition.asLong());
         }
         tag.putInt("InHutTime", inHutTime);
+        tag.putLong("RestUntil", restUntil);
+        if (villageId != EnadrakeVillages.NONE) tag.putLong(VILLAGE_TAG, villageId);
+        if (villageAway > 0) tag.putInt("VillageAway", villageAway);
     }
 
     @Override
@@ -146,6 +209,10 @@ public class EnadrakeEntity extends PathfinderMob {
             hutPosition = BlockPos.of(tag.getLong("HutPosition"));
         }
         inHutTime = tag.getInt("InHutTime");
+        restUntil = tag.getLong("RestUntil");
+        villageId = tag.contains(VILLAGE_TAG, Tag.TAG_LONG) ? tag.getLong(VILLAGE_TAG) : EnadrakeVillages.NONE;
+        villageAway = tag.getInt("VillageAway");
+        villageChecked = false;
     }
 
     @Override
@@ -174,6 +241,7 @@ public class EnadrakeEntity extends PathfinderMob {
         super.tick();
         if (panic > 0) panic--;
         if (onAWalkTimer > 0) onAWalkTimer--;
+        if (level() instanceof ServerLevel serverLevel) villageTick(serverLevel);
         if (panic > 190) this.setYHeadRot(getYHeadRot()+(random.nextInt(-40, 40)));
         if (panic < 190 && panic > 140) this.setYHeadRot(getYHeadRot()+(random.nextInt(-10, 10)));
         if (panic == 190) scream();
@@ -190,16 +258,117 @@ public class EnadrakeEntity extends PathfinderMob {
         if (this.navigation.isStuck()) level().addParticle(ColorUtils.dustOptions, this.getX(), this.getY(), this.getZ(), 0,0,0);
     }
 
+    private void villageTick(ServerLevel level) {
+        if (isRemoved()) return;
+        boolean leashed = isLeashed();
+        // a tick check and not a dropLeash override: a lost holder drops the leash through a static path that skips overrides
+        if (wasLeashed && !leashed && isAlive()) EnadrakeHutVillage.onUnleash(level, this);
+        wasLeashed = leashed;
+        if (villageId != EnadrakeVillages.NONE && (!villageChecked || Math.floorMod(tickCount + getId(), 100) == 0)) checkVillage(level);
+    }
+
+    private void checkVillage(ServerLevel level) {
+        villageChecked = true;
+        EnadrakeVillages reg = EnadrakeVillages.get(level);
+        villageId = reg.resolve(villageId);
+        boolean live = reg.exists(villageId);
+        if (live) reg.addResident(villageId, getUUID());
+        villageHuts = live ? nearHuts(reg.huts(villageId)) : NO_HUTS;
+        BlockPos at = blockPosition();
+        boolean inside = inVillageArea(at.getX(), at.getY(), at.getZ());
+        outsideVillage = live && !inside;
+        if (inside || isLeashed()) {
+            if (inside) villageAway = 0;
+            lastHomeDist = Double.MAX_VALUE;
+            return;
+        }
+        double d = villageHuts.length == 0 ? Double.MAX_VALUE : Math.sqrt(BlockPos.of(villageHuts[0]).distToCenterSqr(position()));
+        boolean closer = d <= VILLAGE_REACH && d <= lastHomeDist - 0.5;
+        lastHomeDist = d;
+        if (!closer) villageAway += 100;
+        if (villageAway >= VILLAGE_LEAVE) {
+            reg.removeResident(getUUID());
+            setVillageId(EnadrakeVillages.NONE);
+            villageHuts = NO_HUTS;
+            outsideVillage = false;
+        }
+    }
+
+    private long[] nearHuts(LongSet huts) {
+        LongArrayList near = new LongArrayList();
+        int best = -1;
+        double bestD = Double.MAX_VALUE;
+        for (LongIterator it = huts.iterator(); it.hasNext(); ) {
+            long h = it.nextLong();
+            double dx = BlockPos.getX(h) + 0.5 - getX(), dy = BlockPos.getY(h) + 0.5 - getY(), dz = BlockPos.getZ(h) + 0.5 - getZ();
+            double d = dx * dx + dy * dy + dz * dz;
+            if (d > 80 * 80) continue;
+            if (d < bestD) {
+                bestD = d;
+                best = near.size();
+            }
+            near.add(h);
+        }
+        if (best > 0) near.set(best, near.set(0, near.getLong(best)));
+        return near.isEmpty() ? NO_HUTS : near.toLongArray();
+    }
+
+    private boolean inVillageArea(int x, int y, int z) {
+        for (long h : villageHuts) {
+            if (Math.abs(BlockPos.getX(h) - x) <= AREA_H && Math.abs(BlockPos.getZ(h) - z) <= AREA_H && Math.abs(BlockPos.getY(h) - y) <= AREA_V) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A villageless enadrake keeps its sprout for the village it joins, where the sprout then counts in the limit. */
+    public boolean keepsSprout(ItemStack stack) {
+        return stack.is(BeyondBlocks.OBIROOT_SPROUT.asItem()) && level() instanceof ServerLevel sl
+                && villageOf(EnadrakeVillages.get(sl)) == EnadrakeVillages.NONE;
+    }
+
+    private boolean mayAddToVillage() {
+        if (villageId == EnadrakeVillages.NONE || outsideVillage || !(level() instanceof ServerLevel sl)) return false;
+        return EnadrakeVillages.get(sl).hasRoom(villageId);
+    }
+
+    @Override
+    public void remove(Entity.RemovalReason reason) {
+        super.remove(reason);
+        if (reason.shouldDestroy() && !insideHut) leaveVillageRecord();
+    }
+
+    @Override
+    public void onRemovedFromLevel() {
+        super.onRemovedFromLevel();
+        // catches portals and /tp between dimensions, which skips removeAfterChangingDimensions
+        if (getRemovalReason() == Entity.RemovalReason.CHANGED_DIMENSION) leaveVillageRecord();
+    }
+
+    private void leaveVillageRecord() {
+        if (villageId != EnadrakeVillages.NONE && level() instanceof ServerLevel sl && EnadrakeVillages.peek(sl) instanceof EnadrakeVillages reg) {
+            reg.removeResident(getUUID());
+        }
+    }
+
     @Override
     public void aiStep() {
         super.aiStep();
         // Mob.aiStep picks nothing up while mobGriefing denies it, so the loop runs here unless the config says to respect it
-        if (!level().isClientSide && canPickUpLoot() && isAlive() && !dead
-                && !BeyondConfig.ENADRAKES_RESPECT_MOB_GRIEFING.get() && !EventHooks.canEntityGrief(level(), this)) {
+        if (!level().isClientSide && canPickUpLoot() && isAlive() && !dead && !BeyondConfig.ENADRAKES_RESPECT_MOB_GRIEFING.get()) {
+            if (EventHooks.canEntityGrief(level(), this)) {
+                if (!lootHookChecked) {
+                    lootHookChecked = true;
+                    if (!lootHookSeen) TheBeyond.LOGGER.warn("[Beyond] The Enadrake loot hook is missing from Mob.aiStep, Enadrakes scan for items every tick");
+                }
+                return;
+            }
             if (!loggedGriefBypass) {
                 loggedGriefBypass = true;
                 TheBeyond.LOGGER.info("[Beyond] mobGriefing denies item pickup here, Enadrakes gather anyway (EnadrakesRespectMobGriefing=false)");
             }
+            if (!mayPickUpNow()) return;
             Vec3i reach = getPickupReach();
             for (ItemEntity item : level().getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(reach.getX(), reach.getY(), reach.getZ()))) {
                 if (!item.isRemoved() && !item.getItem().isEmpty() && !item.hasPickUpDelay() && wantsToPickUp(item.getItem())) {
@@ -258,7 +427,7 @@ public class EnadrakeEntity extends PathfinderMob {
                 for(int i1 = 0; i1 <= l; i1 = i1 > 0 ? -i1 : 1 - i1) {
                     for(int j1 = i1 < l && i1 > -l ? l : 0; j1 <= l; j1 = j1 > 0 ? -j1 : 1 - j1) {
                         blockpos$mutableblockpos.setWithOffset(blockpos, i1, k - 1, j1);
-                        if (this.isWithinRestriction(blockpos$mutableblockpos) && this.isValidTarget(this.level(), blockpos$mutableblockpos)) {
+                        if (this.isValidTarget(this.level(), blockpos$mutableblockpos)) {
                             return blockpos$mutableblockpos;
                         }
                     }
@@ -286,6 +455,7 @@ public class EnadrakeEntity extends PathfinderMob {
             }
 
             if (isHoldingItem()) {
+                if (!this.getMainHandItem().isEmpty()) this.restUntil = 0;
                 ItemEntity itementity = new ItemEntity(this.level(), this.getX(), this.getEyeY(), this.getZ(), this.getMainHandItem());
                 itementity.setDeltaMovement(itementity.getDeltaMovement().add(0,0.2,0));
                 this.level().addFreshEntity(itementity);
@@ -328,11 +498,19 @@ public class EnadrakeEntity extends PathfinderMob {
         return this.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty();
     }
 
+    private boolean mayPickUpNow() {
+        return tickCount % 20 == 0 && getItemBySlot(EquipmentSlot.MAINHAND).isEmpty();
+    }
+
+    public boolean wantsLootScan() {
+        lootHookSeen = true;
+        return mayPickUpNow();
+    }
+
     @Override
     protected void pickUpItem(ItemEntity itemEntity) {
         ItemStack itemstack = itemEntity.getItem();
-        if (this.canHoldItem(itemstack)) {
-            if (tickCount % 20 != 0) return;
+        if (mayPickUpNow()) {
             this.onItemPickup(itemEntity);
             this.setItemSlot(EquipmentSlot.MAINHAND, itemstack.split(1));
             this.setGuaranteedDrop(EquipmentSlot.MAINHAND);
@@ -363,16 +541,31 @@ public class EnadrakeEntity extends PathfinderMob {
     class EnadrakeHarvestGoal extends MoveToBlockGoal {
         EnadrakeEntity enadrake;
         Boolean reachedTarget = false;
+        private final int sproutSearchRange;
+        private final int sproutVerticalRange;
         public EnadrakeHarvestGoal(EnadrakeEntity mob, double speedModifier, int searchRange, int verticalSearchRange) {
             super(mob, speedModifier, searchRange, verticalSearchRange);
             enadrake = mob;
+            this.sproutSearchRange = searchRange;
+            this.sproutVerticalRange = verticalSearchRange;
+        }
+
+        @Override
+        protected boolean findNearestBlock() {
+            Block sprout = BeyondBlocks.OBIROOT_SPROUT.get();
+            BlockPos.MutableBlockPos found = spiral(this.mob, this.sproutSearchRange, this.sproutVerticalRange, this.verticalSearchStart,
+                    state -> state.is(sprout) && state.getValue(ObirootSproutBlock.AGE) == 0,
+                    pos -> this.mob.isWithinRestriction(pos) && this.isValidTarget(this.mob.level(), pos));
+            if (found == null) return false;
+            this.blockPos = found;
+            return true;
         }
         @Override
         public boolean canUse() {
             ItemStack itemstack = enadrake.getItemBySlot(EquipmentSlot.MAINHAND);
             if (!itemstack.isEmpty()) return false;
 
-            return level().isRaining() && enadrake.mayGrief() && super.canUse();
+            return level().isRaining() && !enadrake.isResting() && enadrake.mayGrief() && enadrake.mayAddToVillage() && super.canUse();
         }
 
         @Override
@@ -391,7 +584,8 @@ public class EnadrakeEntity extends PathfinderMob {
         @Override
         protected boolean isValidTarget(LevelReader levelReader, BlockPos blockPos) {
             BlockState blockstate = levelReader.getBlockState(blockPos);
-            return blockstate.is(BeyondBlocks.OBIROOT_SPROUT.get()) && blockstate.getValue(ObirootSproutBlock.AGE) == 0;
+            return blockstate.is(BeyondBlocks.OBIROOT_SPROUT.get()) && blockstate.getValue(ObirootSproutBlock.AGE) == 0
+                    && enadrake.inVillageArea(blockPos.getX(), blockPos.getY(), blockPos.getZ());
         }
 
         protected boolean isReachedTarget() {
@@ -400,7 +594,7 @@ public class EnadrakeEntity extends PathfinderMob {
 
         @Override
         public void tick() {
-            if (isReachedTarget()) {
+            if (isReachedTarget() && isValidTarget(level(), this.getMoveToTarget().below()) && enadrake.mayAddToVillage()) {
                 BlockPos blockpos = this.getMoveToTarget().below();
                 BlockState blockstate = level().getBlockState(blockpos);
 
@@ -413,6 +607,11 @@ public class EnadrakeEntity extends PathfinderMob {
 
                 FallingBlockEntity fallingblockentity = FallingBlockEntity.fall(level(), blockpos, blockstate);
                 fallingblockentity.disableDrop();
+                if (level() instanceof ServerLevel sl) {
+                    long village = enadrake.villageOf(EnadrakeVillages.get(sl));
+                    if (village != EnadrakeVillages.NONE) fallingblockentity.getPersistentData().putLong(EnadrakeVillages.FALLING_TAG, village);
+                }
+                enadrake.startRest();
             }
 
             BlockPos blockpos = new BlockPos(this.getMoveToTarget().getX(), (int) this.mob.position().y, this.getMoveToTarget().getZ());
@@ -659,7 +858,7 @@ public class EnadrakeEntity extends PathfinderMob {
         @Override
         public boolean canUse() {
             ItemStack itemstack = entity.getItemBySlot(EquipmentSlot.MAINHAND);
-            if (!itemstack.isEmpty()) return super.canUse();
+            if (!itemstack.isEmpty() && !entity.isResting() && !entity.outsideVillage && !entity.keepsSprout(itemstack)) return super.canUse();
             return false;
         }
 
@@ -695,7 +894,7 @@ public class EnadrakeEntity extends PathfinderMob {
 
             BlockEntity hut = entity.level().getBlockEntity(blockPos);
             if (!(hut instanceof EnadrakeHutBlockEntity hutblockentity)) return false;
-            return hutblockentity.getTheItem().isEmpty();
+            return hutblockentity.getTheItem().isEmpty() && entity.level() instanceof ServerLevel sl && EnadrakeHutVillage.mayStore(sl, entity, hutblockentity);
         }
 
         @Override
@@ -737,6 +936,7 @@ public class EnadrakeEntity extends PathfinderMob {
                     if (itemstack1.isEmpty()) {
                         EnadrakeHutBlock.fillHut(entity.getMainHandItem(), level(), pos, entity, hutblockentity, itemstack1);
                         entity.panic = 50;
+                        entity.startRest();
                     } else {
                         this.stop();
                     }
@@ -770,7 +970,7 @@ public class EnadrakeEntity extends PathfinderMob {
         @Override
         public boolean canUse() {
             ItemStack itemstack = entity.getItemBySlot(EquipmentSlot.MAINHAND);
-            if (!itemstack.isEmpty() && itemstack.getRarity() != Rarity.EPIC && entity.mayGrief()) return super.canUse();
+            if (!itemstack.isEmpty() && itemstack.getRarity() != Rarity.EPIC && entity.mayGrief() && !entity.outsideVillage) return super.canUse();
             return false;
         }
 
@@ -789,7 +989,7 @@ public class EnadrakeEntity extends PathfinderMob {
             BlockState blockstate = levelReader.getBlockState(blockPos);
             if (blockstate.is(BeyondBlocks.REFUGE.get())) {
                 if (!blockstate.getValue(RefugeBlock.POWERED))
-                    return true;
+                    return entity.villageHuts.length == 0 || entity.inVillageArea(blockPos.getX(), blockPos.getY(), blockPos.getZ());
             }
             return false;
         }
@@ -825,29 +1025,81 @@ public class EnadrakeEntity extends PathfinderMob {
         }
     }
 
-    /** False only when no loaded section within reach of the hut scan around center has a hut in its palette. */
-    public static boolean hutMaybeWithin(Level level, BlockPos center, int searchRange, int verticalSearchRange) {
-        int minY = Math.max(center.getY() - verticalSearchRange - 1, level.getMinBuildHeight());
-        int maxY = Math.min(center.getY() + verticalSearchRange - 1, level.getMaxBuildHeight() - 1);
-        if (minY > maxY) {
-            return false;
+    /** Vanilla's MoveToBlockGoal scan, same order and result, skipping blocks a loaded section shows can never pass the test. */
+    @Nullable
+    static BlockPos.MutableBlockPos spiral(PathfinderMob mob, int range, int vertical, int start,
+                                           Predicate<BlockState> mayPass, Predicate<BlockPos> test) {
+        if (range <= 0) {
+            return null;
         }
-        int reach = searchRange - 1;
-        for (int cx = SectionPos.blockToSectionCoord(center.getX() - reach); cx <= SectionPos.blockToSectionCoord(center.getX() + reach); cx++) {
-            for (int cz = SectionPos.blockToSectionCoord(center.getZ() - reach); cz <= SectionPos.blockToSectionCoord(center.getZ() + reach); cz++) {
-                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                if (chunk == null) {
-                    return true;
+        Level level = mob.level();
+        BlockPos center = mob.blockPosition();
+        int cx0 = SectionPos.blockToSectionCoord(center.getX() - range + 1);
+        int cz0 = SectionPos.blockToSectionCoord(center.getZ() - range + 1);
+        int depth = SectionPos.blockToSectionCoord(center.getZ() + range - 1) - cz0 + 1;
+        LevelChunk[] chunks = new LevelChunk[(SectionPos.blockToSectionCoord(center.getX() + range - 1) - cx0 + 1) * depth];
+        for (int c = 0; c < chunks.length; c++) {
+            chunks[c] = level.isDebug() ? null : level.getChunkSource().getChunkNow(cx0 + c / depth, cz0 + c % depth);
+        }
+        LevelChunkSection[] read = new LevelChunkSection[chunks.length];
+        boolean[] viaTest = new boolean[chunks.length];
+        boolean plain = false;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int k = start; k <= vertical; k = k > 0 ? -k : 1 - k) {
+            int y = center.getY() + k - 1;
+            boolean outside = level.isOutsideBuildHeight(y);
+            if (!plain) {
+                boolean any = false;
+                for (int c = 0; c < chunks.length; c++) {
+                    LevelChunk chunk = chunks[c];
+                    int index = chunk == null ? -1 : chunk.getSectionIndex(y);
+                    // out of height the level gives void air without a chunk, and an unloaded chunk must load as in vanilla
+                    viaTest[c] = outside ? mayPass.test(Blocks.VOID_AIR.defaultBlockState())
+                            : chunk == null || index < 0 || index >= chunk.getSections().length;
+                    read[c] = null;
+                    if (!outside && !viaTest[c]) {
+                        LevelChunkSection section = chunk.getSection(index);
+                        if (section.hasOnlyAir() ? mayPass.test(Blocks.AIR.defaultBlockState()) : section.maybeHas(mayPass)) {
+                            read[c] = section;
+                        }
+                    }
+                    any |= viaTest[c] || read[c] != null;
                 }
-                for (int sy = SectionPos.blockToSectionCoord(minY); sy <= SectionPos.blockToSectionCoord(maxY); sy++) {
-                    LevelChunkSection section = chunk.getSection(chunk.getSectionIndexFromSectionY(sy));
-                    if (!section.hasOnlyAir() && section.maybeHas(state -> state.is(BeyondBlocks.ENADRAKE_HUT.get()))) {
-                        return true;
+                if (!any) {
+                    continue;
+                }
+            }
+            for (int l = 0; l < range; l++) {
+                for (int i1 = 0; i1 <= l; i1 = i1 > 0 ? -i1 : 1 - i1) {
+                    for (int j1 = i1 < l && i1 > -l ? l : 0; j1 <= l; j1 = j1 > 0 ? -j1 : 1 - j1) {
+                        int x = center.getX() + i1;
+                        int z = center.getZ() + j1;
+                        if (!plain) {
+                            int c = (SectionPos.blockToSectionCoord(x) - cx0) * depth + SectionPos.blockToSectionCoord(z) - cz0;
+                            if (!viaTest[c]) {
+                                LevelChunkSection section = read[c];
+                                if (section == null) {
+                                    continue;
+                                }
+                                BlockState state = section.hasOnlyAir() ? Blocks.AIR.defaultBlockState()
+                                        : section.getBlockState(x & 15, y & 15, z & 15);
+                                if (!mayPass.test(state)) {
+                                    continue;
+                                }
+                            } else if (!outside && chunks[c] == null) {
+                                // a chunk load runs queued main-thread tasks that may change blocks already ruled out
+                                plain = true;
+                            }
+                        }
+                        pos.set(x, y, z);
+                        if (test.test(pos)) {
+                            return pos;
+                        }
                     }
                 }
             }
         }
-        return false;
+        return null;
     }
 
     class EnadrakeEnterHutGoal extends MoveToBlockGoal {
@@ -857,6 +1109,9 @@ public class EnadrakeEntity extends PathfinderMob {
         boolean giveUp;
         private final int hutSearchRange;
         private final int hutVerticalRange;
+        // an unreachable home would be retried after every give-up, so one failed trip means nearest huts until the next stay
+        private boolean homeFailed;
+        private boolean homeTrip;
 
         public EnadrakeEnterHutGoal(PathfinderMob mob, double speedModifier, int searchRange, int verticalSearchRange) {
             super(mob, speedModifier, searchRange, verticalSearchRange);
@@ -870,22 +1125,40 @@ public class EnadrakeEntity extends PathfinderMob {
             return reducedTickDelay(20 + mob.getRandom().nextInt(40));
         }
 
-        // the scan reads ~18k blocks every 1 to 3 s, and it cannot find a hut when no section it covers holds one
         @Override
         protected boolean findNearestBlock() {
-            if (!hutMaybeWithin(this.mob.level(), this.mob.blockPosition(), this.hutSearchRange, this.hutVerticalRange)) {
-                return false;
+            BlockPos home = homeFailed ? null : entity.hutPosition;
+            // a fleeing Enadrake takes the nearest hut, and the home only counts inside the scan window and never loads a chunk
+            homeTrip = home != null && !entity.shouldFleeToHut() && inWindow(home)
+                    && this.mob.level().getChunkSource().getChunkNow(home.getX() >> 4, home.getZ() >> 4) != null
+                    && this.mob.isWithinRestriction(home) && this.isValidTarget(this.mob.level(), home);
+            if (homeTrip) {
+                this.blockPos = home;
+                return true;
             }
-            return super.findNearestBlock();
+            Block hut = BeyondBlocks.ENADRAKE_HUT.get();
+            BlockPos.MutableBlockPos found = spiral(this.mob, this.hutSearchRange, this.hutVerticalRange, this.verticalSearchStart,
+                    state -> state.is(hut), pos -> this.mob.isWithinRestriction(pos) && this.isValidTarget(this.mob.level(), pos));
+            if (found == null) return false;
+            this.blockPos = found;
+            return true;
+        }
+
+        private boolean inWindow(BlockPos p) {
+            BlockPos c = this.mob.blockPosition();
+            int k = p.getY() - c.getY() + 1;
+            return Math.abs(p.getX() - c.getX()) < this.hutSearchRange && Math.abs(p.getZ() - c.getZ()) < this.hutSearchRange
+                    && k >= -this.hutVerticalRange && k <= this.hutVerticalRange;
         }
 
         @Override
         public boolean canUse() {
             if (entity.onAWalkTimer > 0) return false;
             if (entity.panic > 0) return false;
+            if (entity.outsideVillage) return false;
             if (entity.shouldFleeToHut()) return super.canUse();
             ItemStack itemstack = entity.getItemBySlot(EquipmentSlot.MAINHAND);
-            if (!itemstack.isEmpty()) return false;
+            if (!itemstack.isEmpty() && !entity.isResting() && !entity.keepsSprout(itemstack)) return false;
             if (!level().isRaining()) return super.canUse();
             return false;
         }
@@ -923,6 +1196,7 @@ public class EnadrakeEntity extends PathfinderMob {
         @Override
         public void stop() {
             this.stuckTicks = 0;
+            if (homeTrip && (giveUp || this.tryTicks > 1200)) homeFailed = true;
             //if (this.getMoveToTarget() != null) {
             //    BlockPos targetPos = this.getMoveToTarget().below();
             //    BlockEntity hut = entity.level().getBlockEntity(targetPos);
@@ -952,7 +1226,7 @@ public class EnadrakeEntity extends PathfinderMob {
             BlockEntity hut = entity.level().getBlockEntity(blockPos);
             if (!(hut instanceof EnadrakeHutBlockEntity hutblockentity)) return false;
 
-            return hutblockentity.isAvailable();
+            return hutblockentity.isAvailable() && entity.level() instanceof ServerLevel sl && EnadrakeHutVillage.mayEnter(sl, entity, hutblockentity);
 
             //hutblockentity.reserve(entity.getUUID());
             //return true;
@@ -1010,7 +1284,8 @@ public class EnadrakeEntity extends PathfinderMob {
             if (isReachedTarget()) {
                 BlockPos pos = this.blockPos;
                 BlockEntity hut = level().getBlockEntity(pos);
-                if (hut instanceof EnadrakeHutBlockEntity enadrakeHutBlockEntity) {
+                if (hut instanceof EnadrakeHutBlockEntity enadrakeHutBlockEntity && level() instanceof ServerLevel sl
+                        && EnadrakeHutVillage.mayEnter(sl, entity, enadrakeHutBlockEntity)) {
                     if (!enadrakeHutBlockEntity.tryToEnter(this.entity)) {
                         giveUp = true;
                     }
@@ -1051,7 +1326,8 @@ public class EnadrakeEntity extends PathfinderMob {
         public boolean canUse() {
             // re-planting at 10% per tick, since canUse is polled every tick and more would re-plant almost on pickup
             ItemStack itemstack = entity.getItemBySlot(EquipmentSlot.MAINHAND);
-            if (itemstack.is(BeyondBlocks.OBIROOT_SPROUT.asItem()) && level().random.nextFloat() < 0.1f && entity.mayGrief()) return super.canUse();
+            if (itemstack.is(BeyondBlocks.OBIROOT_SPROUT.asItem()) && level().random.nextFloat() < 0.1f && !entity.isResting() && entity.mayGrief()
+                    && entity.mayAddToVillage()) return super.canUse();
             return false;
         }
 
@@ -1082,7 +1358,7 @@ public class EnadrakeEntity extends PathfinderMob {
         @Override
         protected boolean isValidTarget(LevelReader levelReader, BlockPos blockPos) {
             if (!levelReader.getBlockState(blockPos).is(BeyondTags.END_FLOOR_BLOCKS)) return false;
-            return levelReader.getBlockState(blockPos.above()).isAir();
+            return levelReader.getBlockState(blockPos.above()).isAir() && entity.inVillageArea(blockPos.getX(), blockPos.getY() + 1, blockPos.getZ());
         }
 
         @Override
@@ -1091,9 +1367,13 @@ public class EnadrakeEntity extends PathfinderMob {
 
             if (this.isReachedTarget()) {
                 BlockPos pos = this.getMoveToTarget(); // blockPos.above() = air above floor
-                if (level().getBlockState(pos).isAir()) {
+                if (level().getBlockState(pos).isAir() && entity.mayAddToVillage() && level() instanceof ServerLevel sl) {
                     this.mob.getMainHandItem().consume(1, this.entity);
-                    level().setBlock(pos, BeyondBlocks.OBIROOT_SPROUT.get().defaultBlockState().setValue(ObirootSproutBlock.AGE, 1), 3);
+                    if (level().setBlock(pos, BeyondBlocks.OBIROOT_SPROUT.get().defaultBlockState().setValue(ObirootSproutBlock.AGE, 1), 3)) {
+                        EnadrakeVillages reg = EnadrakeVillages.get(sl);
+                        reg.addSprout(entity.villageOf(reg), pos.asLong());
+                    }
+                    entity.startRest();
                 }
                 this.stop();
             }
@@ -1107,6 +1387,49 @@ public class EnadrakeEntity extends PathfinderMob {
             } else {
                 stuckTicks = 0;
             }
+        }
+    }
+
+    class EnadrakeReturnToVillageGoal extends Goal {
+        private double wantedX, wantedY, wantedZ;
+
+        EnadrakeReturnToVillageGoal() {
+            this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+        }
+
+        @Override
+        public boolean canUse() {
+            if (!outsideVillage || villageHuts.length == 0 || isLeashed()) return false;
+            Vec3 target = DefaultRandomPos.getPosTowards(EnadrakeEntity.this, 16, 7, Vec3.atBottomCenterOf(BlockPos.of(villageHuts[0])), Math.PI / 2);
+            if (target == null) return false;
+            wantedX = target.x;
+            wantedY = target.y;
+            wantedZ = target.z;
+            return true;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return !getNavigation().isDone();
+        }
+
+        @Override
+        public void start() {
+            getNavigation().moveTo(wantedX, wantedY, wantedZ, 1);
+        }
+    }
+
+    class EnadrakeStrollGoal extends RandomStrollGoal {
+        EnadrakeStrollGoal() {
+            super(EnadrakeEntity.this, 1);
+        }
+
+        @Override
+        protected Vec3 getPosition() {
+            Vec3 pos = super.getPosition();
+            if (pos == null || villageHuts.length == 0) return pos;
+            BlockPos p = BlockPos.containing(pos);
+            return inVillageArea(p.getX(), p.getY(), p.getZ()) ? pos : null;
         }
     }
 }

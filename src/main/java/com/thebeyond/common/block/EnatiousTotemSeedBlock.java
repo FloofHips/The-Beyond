@@ -2,6 +2,7 @@ package com.thebeyond.common.block;
 
 import com.thebeyond.common.entity.EnatiousTotemEntity;
 import com.thebeyond.common.registry.BeyondEntityTypes;
+import com.thebeyond.common.village.EnadrakeVillages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
@@ -62,6 +63,12 @@ public class EnatiousTotemSeedBlock extends Block {
     protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         super.randomTick(state, level, pos, random);
         if (random.nextFloat() < 0.2) level.setBlockAndUpdate(pos, state.setValue(POWERED, false));
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (!newState.is(this)) EnadrakeVillages.onSeedRemoved(level, pos);
+        super.onRemove(state, level, pos, newState, movedByPiston);
     }
 
     @Override

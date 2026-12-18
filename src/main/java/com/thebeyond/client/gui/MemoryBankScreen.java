@@ -38,40 +38,39 @@ public class MemoryBankScreen  extends AbstractContainerScreen<MemoryBankMenu> {
     private static final ResourceLocation POD = ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "textures/gui/memory_bank/pod.png");
     private static final ResourceLocation GLASS_MOUSE = ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "textures/gui/memory_bank/glass_mouse.png");
 
-    protected int imageWidth = 362;
-    protected int imageHeight = 198;
-
     public Button glass;
     public Button prevButton;
     public Button nextButton;
 
     public MemoryBankScreen(MemoryBankMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
+        this.imageWidth = 372;
+        this.imageHeight = 218;
     }
 
     @Override
     protected void init() {
         super.init();
-        int x = (width / 2) - 44;
-        int y = (height / 2);
-        this.titleLabelX = -84;
-        this.titleLabelY = -19;
-        this.inventoryLabelX = 181;
-        this.inventoryLabelY = -13;
+        this.leftPos = width / 2 - 186;
+        this.topPos = height / 2 - 102;
+        this.titleLabelX = 14;
+        this.titleLabelY = 0;
+        this.inventoryLabelX = 279;
+        this.inventoryLabelY = 6;
 
         prevButton = addWidget(Button.builder(Component.literal("<"), b -> {
             PacketDistributor.sendToServer(new MemoryBankChangeBankPagePacket(menu.containerId, -1));
-            }).bounds(x - 25 - 117, y - 15, 20, 18).build());
+            }).bounds(leftPos, topPos + 87, 20, 18).build());
 
         nextButton = addWidget(Button.builder(Component.literal(">"), b -> {
             PacketDistributor.sendToServer(new MemoryBankChangeBankPagePacket(menu.containerId, 1));
-        }).bounds(x + 5 + 117, y - 15, 20, 18).build());
+        }).bounds(leftPos + 264, topPos + 87, 20, 18).build());
 
         glass = addWidget(Button.builder(Component.empty(), b -> {
             boolean mag = menu.magnifyMode;
             PacketDistributor.sendToServer(new MemoryBankMagnifyModePacket(menu.containerId));
             menu.magnifyMode = !mag;
-        }).bounds(x - 137, -25 + y + imageHeight/2, 38, 42).build());
+        }).bounds(leftPos + 5, topPos + 176, 38, 42).build());
     }
 
     @Override
@@ -110,10 +109,7 @@ public class MemoryBankScreen  extends AbstractContainerScreen<MemoryBankMenu> {
 
     @Override
     protected void renderBg(GuiGraphics guiGraphics, float partialTick, int mouseX, int mouseY) {
-        float startX = this.width / 2f;
-        float startY = this.height / 2f;
-
-        guiGraphics.blit(BANK, (int) (startX - imageWidth/2)-5, (int) (startY - imageHeight/2), 0, 0, imageWidth+5, imageHeight, imageWidth+5,imageHeight);
+        guiGraphics.blit(BANK, leftPos, topPos + 3, 0, 0, 367, 198, 367, 198);
 
         int col = menu.color;
 
@@ -122,7 +118,7 @@ public class MemoryBankScreen  extends AbstractContainerScreen<MemoryBankMenu> {
         float b = (col & 0xFF) / 255f;
 
         RenderSystem.setShaderColor(r,g,b,1);
-        guiGraphics.blit(BANK_DYED, (int) (startX - imageWidth/2)-5, (int) (startY - imageHeight/2), 0, 0, imageWidth+5, imageHeight, imageWidth+5,imageHeight);
+        guiGraphics.blit(BANK_DYED, leftPos, topPos + 3, 0, 0, 367, 198, 367, 198);
         guiGraphics.blit(POD, glass.getX(), glass.getY(), 0F, 0F, 38, 42, 38, 42);
         RenderSystem.setShaderColor(1,1,1,1);
 
@@ -135,8 +131,8 @@ public class MemoryBankScreen  extends AbstractContainerScreen<MemoryBankMenu> {
                 if (stack.has(BeyondComponents.SNAPSHOT_PIXELS)) {
                     Components.SnapshotPixelsComponent px = stack.get(BeyondComponents.SNAPSHOT_PIXELS.get());
                     ResourceLocation tex = SnapshotTextures.getDownsampled(px, Grades.NONE,32);
-                    guiGraphics.blit(tex, (int) (startX - imageWidth/2) + slot.x + 85, (int) (startY - imageHeight/2) + slot.y + 8, 0F, 0F, 32, 32, 32, 32);
-                    RenderUtils.renderMultiplicativeQuad(guiGraphics, OVERLAY, (int) (startX - imageWidth/2) + slot.x + 85, (int) (startY - imageHeight/2) + slot.y + 8, 0, 0, 32, 32, 32,32,-1);
+                    guiGraphics.blit(tex, leftPos + slot.x - 8, topPos + slot.y - 8, 0F, 0F, 32, 32, 32, 32);
+                    RenderUtils.renderMultiplicativeQuad(guiGraphics, OVERLAY, leftPos + slot.x - 8, topPos + slot.y - 8, 0, 0, 32, 32, 32,32,-1);
                 }
             }
         }

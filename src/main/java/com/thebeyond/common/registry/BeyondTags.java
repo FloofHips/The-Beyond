@@ -51,12 +51,15 @@ public class BeyondTags {
 
     public static final TagKey<Biome> IS_FOGGY = createBiome("is_foggy");
     public static final TagKey<Biome> IS_EXTRA_FOGGY = createBiome("is_extra_foggy");
+    public static final TagKey<Biome> HAS_AURORACITE_FLOOR = createBiome("has_auroracite_floor");
+    public static final TagKey<Biome> DISABLED_BIOMES = createBiome("disabled_biomes");
 
     public static final TagKey<EntityType<?>> IMMUNE_TO_DEAFENING = createEntity("immune_to_deafening");
     public static final TagKey<EntityType<?>> SENSES_VIA_VIBRATION = createEntity("senses_via_vibration");
 
     public static final TagKey<EntityType<?>> ENTROPIC_FORM = createEntity("entropic_form");
     public static final TagKey<EntityType<?>> NO_IMAGE = createEntity("no_image");
+    public static final TagKey<EntityType<?>> AURORACITE_WALKABLE_MOBS = createEntity("auroracite_walkable_mobs");
 
     private static TagKey<Block> createBlock(String id) {
         return BlockTags.create(ResourceLocation.fromNamespaceAndPath(MODID, id));

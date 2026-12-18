@@ -27,6 +27,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -48,6 +49,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import net.minecraft.resources.ResourceLocation;
 import com.thebeyond.common.worldgen.BeyondEndChunkGenerator;
+import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.core.Holder;
@@ -59,8 +61,6 @@ public class ModGameEvents {
 
     private static final String TAG_PENDING_TOTEM = "the_beyond:pendingTotem";
     private static final String TAG_TOTEM_ITEMS = "the_beyond:totemItems";
-    private static final boolean CURIOS_LOADED = net.neoforged.fml.ModList.get().isLoaded("curios");
-    private static final boolean BACKPACKED_LOADED = net.neoforged.fml.ModList.get().isLoaded("backpacked");
 
     private static RefugeChunkData getChunkData(ServerLevel level, BlockPos pos) {
         // never force-load, a recursive load in runAllUpdates throws, and an unloaded chunk has no refuge anyway
@@ -97,7 +97,6 @@ public class ModGameEvents {
         if (event.getEntity() instanceof ServerPlayer sp) syncAwarenessTo(sp);
     }
 
-    /** Sends the player's known set to their client - the shared world set in SHARED_WORLD mode, otherwise their own. */
     private static void syncAwarenessTo(ServerPlayer sp) {
         if (!BeyondAwareness.gateEnabled()) return;
         Set<ResourceLocation> snapshot;
@@ -110,7 +109,6 @@ public class ModGameEvents {
         PacketDistributor.sendToPlayer(sp, new GatedStructuresSyncPayload(HiddenContentFilter.gatedStructureMap(sp)));
     }
 
-    /** Once a second, unlock whatever gated stuff the player is carrying or standing in. */
     @SubscribeEvent
     public static void onPlayerDiscoverNearby(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer sp)) return;
@@ -140,16 +138,19 @@ public class ModGameEvents {
         }
     }
 
-    private static final ResourceLocation MINED_FLAYER = ResourceLocation.fromNamespaceAndPath("creaturefeature", "minedflayer");
+    private static final Map<ResourceLocation, Integer> GROUND_WITHIN = Map.of(
+            ResourceLocation.fromNamespaceAndPath("creaturefeature", "minedflayer"), 3,
+            ResourceLocation.fromNamespaceAndPath("hedges_bestiary", "endgel"), 16);
 
     @SubscribeEvent
-    public static void onFlayerPosition(MobSpawnEvent.PositionCheck event) {
+    public static void onFlyerPosition(MobSpawnEvent.PositionCheck event) {
         Entity mob = event.getEntity();
-        if (!MINED_FLAYER.equals(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()))) return;
+        Integer reach = GROUND_WITHIN.get(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()));
+        if (reach == null) return;
         ServerLevelAccessor level = event.getLevel();
         if (!(level.getLevel().getChunkSource().getGenerator() instanceof BeyondEndChunkGenerator)) return;
         BlockPos.MutableBlockPos m = mob.blockPosition().mutable();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < reach; i++) {
             m.move(0, -1, 0);
             if (!level.getBlockState(m).getCollisionShape(level, m).isEmpty()) return;
         }
@@ -235,6 +236,11 @@ public class ModGameEvents {
         if (event.isCanceled()) return;
 
         if (event.getEntity() instanceof Player player) {
+            // a death another mod canceled after this listener leaves the mark set, so every death starts clean
+            CompoundTag persistent = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+            persistent.remove(TAG_PENDING_TOTEM);
+            persistent.remove(TAG_TOTEM_ITEMS);
+
             if (!(player.getMainHandItem().is(BeyondItems.TOTEM_OF_RESPITE) || player.getOffhandItem().is(BeyondItems.TOTEM_OF_RESPITE)))
                 return;
 
@@ -242,73 +248,43 @@ public class ModGameEvents {
                 return;
             if (player.getHealth() > 0)
                 return;
-            CompoundTag persistent = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-            persistent.remove(TAG_PENDING_TOTEM);
-            persistent.remove(TAG_TOTEM_ITEMS);
-
-            ListTag itemsList = new ListTag();
-            RegistryAccess regAccess = player.registryAccess();
-
-            boolean hasConsumedTotem = false;
-
-            if (player.getMainHandItem().is(BeyondItems.TOTEM_OF_RESPITE)) {
-                player.getMainHandItem().shrink(1);
-                hasConsumedTotem = true;
-            }
-            if (!hasConsumedTotem && player.getOffhandItem().is(BeyondItems.TOTEM_OF_RESPITE)) {
-                player.getOffhandItem().shrink(1);
-            }
-
-            for (ItemStack stack : player.getInventory().items) {
-                if (!stack.isEmpty()) {
-                    Tag itemTag = stack.save(regAccess);
-                    itemsList.add(itemTag);
-                }
-            }
-
-            for (ItemStack stack : player.getInventory().armor) {
-                if (!stack.isEmpty()) {
-                    Tag itemTag = stack.save(regAccess);
-                    itemsList.add(itemTag);
-                }
-            }
-
-            for (ItemStack stack : player.getInventory().offhand) {
-                if (!stack.isEmpty()) {
-                    Tag itemTag = stack.save(regAccess);
-                    itemsList.add(itemTag);
-                }
-            }
-
-            // onDrop cancels the normal drops, so grab Curios and equipped backpacks into the totem here or they vanish.
-            if (CURIOS_LOADED) {
-                for (ItemStack stack : com.thebeyond.compat.curios.BeyondCuriosCompat.collectAndClear(player)) {
-                    itemsList.add(stack.save(regAccess));
-                }
-            }
-
-            if (BACKPACKED_LOADED) {
-                for (ItemStack stack : com.thebeyond.compat.backpacked.BeyondBackpackedCompat.collectAndClear(player)) {
-                    itemsList.add(stack.save(regAccess));
-                }
-            }
-
-            if (!itemsList.isEmpty()) {
-                persistent.put(TAG_TOTEM_ITEMS, itemsList);
-                persistent.putBoolean(TAG_PENDING_TOTEM, true);
-            }
-
+            persistent.putBoolean(TAG_PENDING_TOTEM, true);
             player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persistent);
         }
     }
 
+    /** Acts on the final drops so grave and soulbound mods keep their items. A totem a grave mod already took stays unused. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDrop(LivingDropsEvent event) {
         if (event.isCanceled()) return;
 
         if (event.getEntity() instanceof Player player) {
             CompoundTag persistent = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-            if (persistent.getBoolean(TAG_PENDING_TOTEM)) event.setCanceled(true);
+            if (!persistent.getBoolean(TAG_PENDING_TOTEM)) return;
+
+            ItemEntity totem = null;
+            for (ItemEntity drop : event.getDrops()) {
+                if (drop.getItem().is(BeyondItems.TOTEM_OF_RESPITE)) {
+                    totem = drop;
+                    break;
+                }
+            }
+            if (totem == null) {
+                persistent.remove(TAG_PENDING_TOTEM);
+                return;
+            }
+            totem.getItem().shrink(1);
+
+            ListTag itemsList = new ListTag();
+            RegistryAccess regAccess = player.registryAccess();
+            for (ItemEntity drop : event.getDrops()) {
+                ItemStack stack = drop.getItem();
+                if (!stack.isEmpty()) itemsList.add(stack.save(regAccess));
+            }
+
+            if (itemsList.isEmpty()) persistent.remove(TAG_PENDING_TOTEM);
+            else persistent.put(TAG_TOTEM_ITEMS, itemsList);
+            event.setCanceled(true);
         }
     }
 
@@ -322,7 +298,10 @@ public class ModGameEvents {
             if (!persistent.getBoolean(TAG_PENDING_TOTEM)) return;
 
             ListTag itemsList = persistent.getList(TAG_TOTEM_ITEMS, Tag.TAG_COMPOUND);
-            if (itemsList.isEmpty()) return;
+            if (itemsList.isEmpty()) {
+                persistent.remove(TAG_PENDING_TOTEM);
+                return;
+            }
 
             TotemOfRespiteEntity totem = new TotemOfRespiteEntity(BeyondEntityTypes.TOTEM_OF_RESPITE.get(), player.level());
             totem.setPos(player.getX(), player.getY() + 1.5, player.getZ());

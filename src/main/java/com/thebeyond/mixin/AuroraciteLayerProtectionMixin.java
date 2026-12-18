@@ -2,6 +2,7 @@ package com.thebeyond.mixin;
 
 import com.thebeyond.api.worldgen.SanctionedWrite;
 import com.thebeyond.common.registry.BeyondBlocks;
+import com.thebeyond.common.worldgen.AuroraciteFloor;
 import com.thebeyond.compat.dt.DimensionalTearsCompat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -44,6 +45,8 @@ public abstract class AuroraciteLayerProtectionMixin {
         if (SanctionedWrite.isSanctioned()) return;
         if (state.is(BeyondBlocks.AURORACITE.get())) return;
         if (oceanLiquid && state.is(dt)) return;
+        if (!AuroraciteFloor.at(self.getLevel().getChunkSource().getGenerator().getBiomeSource(), pos.getX(), pos.getZ())
+                && (!oceanLiquid || y > minY + 1)) return;
 
         cir.setReturnValue(false);
     }

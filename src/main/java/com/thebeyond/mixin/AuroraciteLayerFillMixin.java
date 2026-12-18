@@ -2,6 +2,7 @@ package com.thebeyond.mixin;
 
 import com.thebeyond.TheBeyond;
 import com.thebeyond.common.registry.BeyondBlocks;
+import com.thebeyond.common.worldgen.AuroraciteFloor;
 import com.thebeyond.common.worldgen.features.AuroraciteLayerFeature;
 import com.thebeyond.compat.dt.DimensionalTearsCompat;
 import net.minecraft.core.BlockPos;
@@ -10,6 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -57,6 +59,7 @@ public abstract class AuroraciteLayerFillMixin {
         final boolean hasDT = isDTLoaded();
         final BlockState dtFluid = hasDT ? getDTFluidState() : Blocks.AIR.defaultBlockState();
         final boolean placeLiquid = hasDT && !dtFluid.isAir() && DimensionalTearsCompat.oceanEnabled();
+        final BiomeSource source = ((ChunkGenerator) (Object) this).getBiomeSource();
 
         if (LOGGED_FIRST_FIRE.compareAndSet(false, true)) {
             TheBeyond.LOGGER.debug(
@@ -71,7 +74,7 @@ public abstract class AuroraciteLayerFillMixin {
                 final int globalZ = chunkZ + z;
                 final double n = noise.getValue(globalX * 0.1, globalZ * 0.1);
 
-                if (n > 0.0) {
+                if (n > 0.0 && AuroraciteFloor.at(source, globalX, globalZ)) {
                     if (placeLiquid) {
                         the_beyond$placeFluid(chunk, mutable.set(globalX, minY, globalZ), dtFluid);
                         the_beyond$placeAuroracite(chunk, mutable.set(globalX, minY + 1, globalZ), auroracite);
@@ -104,7 +107,8 @@ public abstract class AuroraciteLayerFillMixin {
     }
 
     private static void the_beyond$stripVegetation(ChunkAccess chunk, BlockPos pos) {
-        if (!chunk.getBlockState(pos).isAir()) {
+        BlockState state = chunk.getBlockState(pos);
+        if (!state.isAir() && !state.isSolid()) {
             chunk.setBlockState(pos, Blocks.AIR.defaultBlockState(), false);
         }
     }

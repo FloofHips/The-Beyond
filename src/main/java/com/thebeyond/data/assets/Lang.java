@@ -2,6 +2,7 @@ package com.thebeyond.data.assets;
 
 import com.thebeyond.TheBeyond;
 import com.thebeyond.common.registry.BeyondItems;
+import com.thebeyond.common.registry.BeyondTags;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.PackOutput;
@@ -82,7 +83,6 @@ public class Lang extends LanguageProvider {
 
         mobs.forEach(mob -> {
             String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob).getPath();
-            // the preposition stays lowercase
             if (path.equals("totem_of_respite")) {
                 add(mob, "Totem of Respite");
             } else {
@@ -123,6 +123,14 @@ public class Lang extends LanguageProvider {
         add("biome.the_beyond.chestral_hollows", "Chestral Hollows");
 
         add("itemGroup.the_beyond", "The Beyond");
+
+        add(BeyondTags.OBIROOTS, "Obiroots");
+        add(BeyondTags.REMEMBRANCES, "Remembrances");
+        add(BeyondTags.AURORACITE_INTERACTABLE, "Auroracite Interactables");
+        add(BeyondTags.PRISMOGRAPH_FILM, "Prismograph Film");
+        add(BeyondTags.BRITTLE_TOOLS, "Brittle Tools");
+        add(BeyondTags.MIRRORS, "Mirrors");
+        add(BeyondTags.ROOTS, "Roots");
 
         // GUI titles + projector/refuge button labels (block/item names are generated from the registry above)
         add("container.the_beyond.camera", "Camera");
@@ -472,6 +480,7 @@ public class Lang extends LanguageProvider {
         add("the_beyond.config.clamp_lightmap", "Clamp lightmap");
         add("the_beyond.config.enable_custom_sky", "Custom sky");
         add("the_beyond.config.enable_swirling_clouds", "Swirling main island clouds");
+        add("the_beyond.config.raise_dh_vertical_quality", "Raise Distant Horizons vertical quality in the End");
         add("the_beyond.config.mirror_occlusion_model_based", "Mirror occlusion model based");
     }
 
