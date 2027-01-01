@@ -45,7 +45,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 
-/** Reroutes the_beyond jigsaw Y: the fountain to the dimension floor, the rest to a random layer top. */
+/** Our jigsaws get their height here, the fountain on the dimension's floor and most others on top of a random layer. */
 @Mixin(JigsawStructure.class)
 public abstract class JigsawStructureMixin implements com.thebeyond.common.worldgen.AutoHostShape {
 
@@ -78,7 +78,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         String path = poolLoc.getPath();
         ChunkPos chunkPos = context.chunkPos();
 
-        // Fountain anchors to the dim floor even outside beyondActive (soup mode included).
+        // the fountain stands on the dimension's floor even where another pack supplies the End
         if ("fountain/fountain".equals(path)) {
             BlockPos pos = new BlockPos(chunkPos.getMinBlockX(), dimMinY + 2, chunkPos.getMinBlockZ());
             cir.setReturnValue(the_beyond$addPiecesAt(context, pos));
@@ -163,11 +163,11 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         );
     }
 
-    /** A jigsaw draw with its own random, so draw 0 is vanilla's and the same draw at another height gives the same layout. */
     private Optional<Structure.GenerationStub> the_beyond$drawAt(Structure.GenerationContext context, BlockPos pos,
             BlockPos aliasPos, int draw) {
         net.minecraft.world.level.levelgen.WorldgenRandom r = new net.minecraft.world.level.levelgen.WorldgenRandom(
                 new net.minecraft.world.level.levelgen.LegacyRandomSource(0L));
+        // draw 0 uses vanilla's own seed, and the same draw at another height gives the same layout
         r.setLargeFeatureSeed(context.seed() + draw * 0x9E3779B97F4A7C15L, context.chunkPos().x, context.chunkPos().z);
         Structure.GenerationContext own = new Structure.GenerationContext(context.registryAccess(), context.chunkGenerator(),
                 context.biomeSource(), context.randomState(), context.structureTemplateManager(), r, context.seed(),
@@ -223,7 +223,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         Structure.GenerationStub chosen = held;
         String why = "the moved seat assembled nothing";
         if (again.isPresent()) {
-            // Same column, so vanilla keeps judging the biome on the ground: the air over an island reads as void.
+            // the stub keeps its position, since vanilla judges the biome there and the air over an island counts as void
             Structure.GenerationStub a = new Structure.GenerationStub(held.position(), Either.right(again.get().getPiecesBuilder()));
             BoundingBox s2 = the_beyond$startBox(a);
             if (s2 == null || s2.minY() != start.minY() + lift) {
@@ -315,7 +315,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
     private static final int LANDMARK_SLOPE = 3;
     private static final int LANDMARK_DROP = 2;
 
-    /** Auto-hosts a foreign jigsaw: class A (projected) on a layer, a floater at its height, class B (absolute) on a pancake. */
+    /** A foreign jigsaw that projects goes on a layer (A), a floater keeps its height (F), and the rest go on an island (B). */
     private void the_beyond$autoAnchorForeign(
             Structure.GenerationContext context,
             CallbackInfoReturnable<Optional<Structure.GenerationStub>> cir) {
@@ -332,7 +332,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
             boolean declaredFloat = prof != null
                     && prof.anchor() == com.thebeyond.api.worldgen.StructureIntegrationProfile.Anchor.FLOATING;
             if (the_beyond$isDeliberateFloater(self) || declaredFloat) {
-                // Kept at its own height but still carved: a hull crossing a pancake would otherwise be swallowed by it.
+                // a floater keeps its height but is still carved, or an island that it crosses would swallow it
                 if (key != null && prof == null) BeyondForeignStructureProfiles.markAutoFloatCarved(key);
                 try {
                     cir.setReturnValue(the_beyond$placeFloater(context, self, key, prof, declaredFloat));
@@ -341,7 +341,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
                 }
                 return;
             }
-            // ENCAPSULATE is exempt: it buries on purpose.
+            // a structure with ENCAPSULATE buries itself on purpose, so it is left alone
             if (self.terrainAdaptation() == TerrainAdjustment.ENCAPSULATE || key == null) return;
             if (prof == null) BeyondForeignStructureProfiles.markAutoSeatedProjected(key);
             if (!farField) {
@@ -371,7 +371,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
             }
             return;
         }
-        // Class F comes before class B: a jigsaw that neither terraforms nor targets the surface step floats on purpose.
+        // a jigsaw that neither terraforms nor targets the surface step floats on purpose, so it is never moved to an island
         if (self.terrainAdaptation() == TerrainAdjustment.NONE
                 && self.step() != GenerationStep.Decoration.SURFACE_STRUCTURES) {
             if (key != null && declared == null && !BeyondForeignStructureProfiles.isAutoFloatCarved(key)
@@ -395,7 +395,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         cir.setReturnValue(the_beyond$addPiecesAt(context, new BlockPos(spot[0], spot[1], spot[2])));
     }
 
-    /** Far-field class A seat on a layer of its own biome, else the pancake spot, else none (vanilla's projection hangs it). */
+    /** A projected jigsaw gets a layer of its own biome, else an island spot, else none, as vanilla would leave it hanging. */
     private Optional<Structure.GenerationStub> the_beyond$seatOnLayer(Structure.GenerationContext context,
             BeyondEndChunkGenerator beg, Structure self, ResourceLocation key) {
         ChunkPos cp = context.chunkPos();
@@ -417,7 +417,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         int roofedY = 0;
         for (int[] layer : layers) {
             if (tries >= (held ? MAX_LAYER_TRIES : 1)) break;
-            // The same shelf drawn from a neighbouring sample rarely holds what it failed twice, so other layers get the tries.
+            // a layer at a height that failed twice rarely holds it on another sample, so the tries go to other layers
             if (held && the_beyond$failedNear(failedY, failed, layer[1]) >= 2) continue;
             tries++;
             BlockPos at = new BlockPos(layer[0], layer[1], layer[2]);
@@ -514,7 +514,6 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
                 }
             }
             if (stub.isPresent() || !held) {
-                // Re-anchored like the layer seat, so its footing and lip are not suppressed as a topmost projection.
                 BeyondForeignStructureProfiles.markLayerDistributed(key, cp.toLong());
                 the_beyond$logAuto(self, key, cp, "A", "SEAT_ON_PANCAKE y=" + seatY);
                 return stub;
@@ -533,8 +532,8 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         return Optional.empty();
     }
 
-    /** Assembled once and kept, as calling getPiecesBuilder again would build a different structure from the one measured. */
     private static Structure.GenerationStub the_beyond$assembled(Structure.GenerationStub stub) {
+        // the pieces are kept, since another call to getPiecesBuilder would build a different structure from the one measured
         return new Structure.GenerationStub(stub.position(), Either.right(stub.getPiecesBuilder()));
     }
 
@@ -580,7 +579,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
             Optional<Structure.GenerationStub> again = the_beyond$drawAt(context, new BlockPos(layer[0], raised, layer[2]),
                     new BlockPos(layer[0], layer[1], layer[2]), draw);
             if (again.isPresent()) {
-                // Same column, so vanilla keeps judging the biome on the ground: the air over an island reads as void.
+                // the stub keeps its position, since vanilla judges the biome there and the air over an island counts as void
                 Structure.GenerationStub a = new Structure.GenerationStub(first.position(),
                         Either.right(again.get().getPiecesBuilder()));
                 BoundingBox s2 = the_beyond$startBox(a);
@@ -600,9 +599,9 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         return chosen;
     }
 
-    /** The jigsaw drops pieces past the roof, so a clamped top in the last courses under it shows pieces went missing. */
     private boolean the_beyond$reachesRoof(Structure.GenerationStub assembled, int seatY, int roof) {
         if (seatY + this.maxDistanceFromCenter + 1 <= roof) return false;
+        // the jigsaw drops the pieces that pass the roof, so with a top this close to it some are probably missing
         return the_beyond$top(assembled) >= roof - CEILING_SLACK;
     }
 
@@ -637,7 +636,7 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
             @org.jetbrains.annotations.Nullable com.thebeyond.api.worldgen.StructureIntegrationProfile prof, boolean anchorBiome) {
         ChunkPos cp = context.chunkPos();
         LevelHeightAccessor lh = context.heightAccessor();
-        // Exactly JigsawStructure.findGenerationPoint: the start height is drawn first, then the projected assembly.
+        // the start height is drawn before the assembly, as JigsawStructure.findGenerationPoint does, so the layout matches
         int offset = this.startHeight.sample(context.random(), new WorldGenerationContext(context.chunkGenerator(), lh));
         BlockPos from = new BlockPos(cp.getMinBlockX(), offset, cp.getMinBlockZ());
         Optional<Structure.GenerationStub> stub = JigsawPlacement.addPieces(
@@ -768,9 +767,9 @@ public abstract class JigsawStructureMixin implements com.thebeyond.common.world
         }
     }
 
-    /** Guards against a mixed structure set running a non-End member here before vanilla's set-level filter rejects it. */
     private static boolean the_beyond$belongsToEndBiome(Structure self, BeyondEndChunkGenerator beg) {
         var possible = beg.getBiomeSource().possibleBiomes();
+        // a mixed structure set can bring a type without End biomes here, since vanilla's own filter only runs later
         for (var biome : self.biomes()) {
             if (possible.contains(biome)) return true;
         }

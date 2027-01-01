@@ -199,9 +199,9 @@ public class LanternEntity extends PathfinderMob implements PlayerRideable {
         return new AABB(getX() - 0.7, getY() - 0.8, getZ() - 0.7, getX() + 0.7, getY() + 0.8, getZ() + 0.7);
     }
 
-    /** The models reach far past the collision box, so culling would pop them and a pack's bloom would flicker. */
     @Override
     public AABB getBoundingBoxForCulling() {
+        // the models reach far past the collision box, so culling would make them pop and a pack's bloom would flicker
         double inflate = switch (getSize()) {
             case 0 -> 1.0;
             case 1 -> 2.0;
@@ -409,7 +409,7 @@ public class LanternEntity extends PathfinderMob implements PlayerRideable {
     }
 
     public static boolean checkMonsterSpawnRules(EntityType<LanternEntity> lanternEntityEntityType, ServerLevelAccessor serverLevelAccessor, MobSpawnType mobSpawnType, BlockPos blockPos, RandomSource randomSource) {
-        // lanterns stay above the floor band, where vanilla's spawn Y collapses in island-free columns
+        // where there is no island vanilla only picks heights near the floor, and the lanterns would gather down there
         if (blockPos.getY() <= BeyondTerrainState.getDimMinY() + 8) return false;
         return serverLevelAccessor.getBlockState(blockPos.below()).isAir() && serverLevelAccessor.getBlockState(blockPos.above()).isAir() && serverLevelAccessor.getBlockState(blockPos).isAir();
     }

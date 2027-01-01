@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Fabulous composites its layers in color only, so the decal snapshots their depth before the composite. */
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererFabulousDepthMixin {
     @Shadow

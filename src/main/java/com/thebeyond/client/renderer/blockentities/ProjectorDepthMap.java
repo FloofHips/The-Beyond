@@ -69,13 +69,12 @@ public final class ProjectorDepthMap {
     private static boolean loggedActive = false;
     private static final Map<BlockPos, String> DIAG_LAST = new HashMap<>();
     private static final Map<BlockPos, String> DIAG_POST_LAST = new HashMap<>(); // its own map, else the two summaries alternate
-    // a private buffer: an endBatch() on mc.renderBuffers() inside the capture corrupts Iris's entity batcher
+    // the capture has a buffer of its own, since an endBatch() on mc.renderBuffers() would corrupt Iris's entity batcher
     private static final MultiBufferSource.BufferSource CAPTURE_BUFFER =
             MultiBufferSource.immediate(new ByteBufferBuilder(4096));
     private static ProjectorDistEntitySource redirect;
     private static final OutlineBufferSource OUTLINE_REDIRECT = new CaptureOutlineSource();
     private static int redirectHits;
-    // entity passes wait for AFTER_LEVEL, mid-pipeline they collide with Iris's entity hooks and break capes
     private record PendingEntities(TextureTarget target, TextureTarget targetFar, Matrix4f proj, Matrix4f view,
                                    ProjectorRenderer.Pinhole gather, Vec3 camPos, BlockPos pos,
                                    Matrix4f ownM, ProjectorRenderer.Pinhole ownGrid, Vec3 ownOrigin) {
@@ -96,7 +95,7 @@ public final class ProjectorDepthMap {
 
     private static final class Slot {
         TextureTarget target;
-        TextureTarget targetFar;    // peel layer: nearest block surface strictly beyond the first
+        TextureTarget targetFar;
     }
 
     public record Active(ProjectorBlockEntity be, Matrix4f vp, Vector3f eyeRel, float coneK, int depthColorTexId,
@@ -127,7 +126,7 @@ public final class ProjectorDepthMap {
         CAPTURED.clear();
         PENDING_ENTITIES.clear();
         if (ShaderCompatLib.isShadowPass()) {
-            return; // Iris shadow pass: orthographic, no per-pixel projection
+            return; // Iris's shadow pass is orthographic and draws no projection
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
@@ -240,7 +239,7 @@ public final class ProjectorDepthMap {
         Vec3 eye = ph.eye(), forward = ph.forward(), up = ph.up();
         Vector3f eyeRel = new Vector3f((float) (eye.x - camPos.x), (float) (eye.y - camPos.y), (float) (eye.z - camPos.z));
 
-        // Camera-relative VIEW: lookAt from eyeRel, never translate(-camPos).
+        // every position here is relative to the camera, so the view starts at eyeRel and never translates by camPos
         float fovy = (float) (2.0 * Math.atan(ph.coneK()));
         Matrix4f proj = new Matrix4f().setPerspective(
                 fovy, 1.0f, (float) ProjectorRenderer.NEAR_EPS, (float) ProjectorRenderer.MAX_THROW);
@@ -272,7 +271,7 @@ public final class ProjectorDepthMap {
         CrossStats xf = captureCrossContraptions(buf, ph, view, camPos, partialTick, mc, null,
                 BeyondRenderTypes.PROJECTOR_DEPTH_BLOCK, false);
 
-        // Peel into FAR (Sampler1, separate target -> no feedback): block surfaces strictly beyond the first layer only.
+        // the peel keeps the block surfaces behind the first layer, in its own target since it reads that layer from Sampler1
         slot.targetFar.setClearColor(1.0039f, 0.0f, 1.0039f, 1.0f);
         slot.targetFar.clear(Minecraft.ON_OSX);
         slot.targetFar.bindWrite(true);
@@ -295,7 +294,7 @@ public final class ProjectorDepthMap {
                 + (skippedGlass > 0 ? " glass=" + skippedGlass : "") + (blocksCapped ? " CAPPED" : ""));
     }
 
-    /** AFTER_LEVEL: deferred entity depth passes, outside Iris's entity hooks, before the decal samples the maps. */
+    /** The entity depth passes wait until AFTER_LEVEL, since mid-pipeline they collide with Iris's entity hooks. */
     public static void captureEntitiesPostFinal(float partialTick) {
         if (PENDING_ENTITIES.isEmpty()) {
             return;
@@ -323,7 +322,6 @@ public final class ProjectorDepthMap {
                             BeyondRenderTypes::projectorDepthBlockEntityPeel);
                     mvStack.set(p.view());
                     RenderSystem.applyModelViewMatrix();
-                    // a falling block draws a block model, so it shades as a block, like the block entities
                     List<Entity> blockLike = renderConeEntities(CAPTURE_BUFFER, coneEntities, p.camPos(), partialTick, mc,
                             null, BeyondRenderTypes::projectorDepthBlockEntityPeel);
                     RenderSystem.setShaderTexture(1, 0);
@@ -379,7 +377,7 @@ public final class ProjectorDepthMap {
         int used = 0;
         for (ProjectorRenderer.ContraptionFrame fr : frames) {
             if (ownM != null && fr.m().equals(ownM, 1.0e-4f)) {
-                continue; // own craft: already drawn by the grid pass
+                continue; // the projector's own craft is already drawn by the grid pass
             }
             ProjectorRenderer.Pinhole phInGrid = gridPinhole(phWorld, fr, camPos);
             if (phInGrid == null) {
@@ -421,7 +419,7 @@ public final class ProjectorDepthMap {
             return;
         }
         Matrix4f m = fr.m();
-        // Near-uniform scale gate: a single scalar coneK can't describe an anisotropically-scaled cone (acne/leak).
+        // one coneK cannot describe a cone stretched more one way than another, so such a contraption falls back to the mesh
         float sx = colLen(m, 0), sy = colLen(m, 1), sz = colLen(m, 2);
         float smin = Math.min(sx, Math.min(sy, sz)), smax = Math.max(sx, Math.max(sy, sz));
         if (smax < 1.0e-4f || (smax - smin) > SUB_SCALE_EPS * smax) {
@@ -453,7 +451,7 @@ public final class ProjectorDepthMap {
                 eyeVisRel.x + fwdVis.x, eyeVisRel.y + fwdVis.y, eyeVisRel.z + fwdVis.z,
                 upVis.x, upVis.y, upVis.z);
         Matrix4f vp = new Matrix4f(proj).mul(view);
-        Matrix4f modelViewB = new Matrix4f(view).mul(m); // (gridCoord - rp) -> projector-eye space
+        Matrix4f modelViewB = new Matrix4f(view).mul(m); // grid positions go in relative to the rotation point
 
         Vec3 eyeVisAbs = new Vec3(camPos.x + eyeVisRel.x, camPos.y + eyeVisRel.y, camPos.z + eyeVisRel.z);
         ProjectorRenderer.Pinhole phVis = new ProjectorRenderer.Pinhole(
@@ -549,7 +547,7 @@ public final class ProjectorDepthMap {
             for (Entity e : coneEntities) {
                 ResourceLocation tex = disp.getRenderer(e).getTextureLocation(e);
                 if (tex == null) {
-                    continue; // no single atlas -> can't pick a dist type
+                    continue; // without a single texture there is no dist type to pick
                 }
                 double ex = Mth.lerp(partialTick, e.xOld, e.getX());
                 double ey = Mth.lerp(partialTick, e.yOld, e.getY());
@@ -583,7 +581,7 @@ public final class ProjectorDepthMap {
                 ph.eye(), ph.forward(), ph.right(), ph.up(), ph.coneK(), ProjectorRenderer.MAX_THROW);
         List<Entity> out = new ArrayList<>();
         final int CAP = 16;
-        // Local player included even in 1st person: the body still occludes the beam and casts a shadow behind it.
+        // the local player counts in first person too, since the body still blocks the beam and casts a shadow
         for (Entity e : level.getEntities((Entity) null, bounds, Entity::isAlive)) {
             if (ProjectorRenderer.aabbOutside(e.getBoundingBox(), planes)) {
                 continue;
@@ -610,7 +608,7 @@ public final class ProjectorDepthMap {
                     ifn.resolve(mc.level, ProjectorRenderer.coneAABB(p.gather()), p.camPos(), partialTick)) {
                 ProjectorRenderer.Pinhole phInGrid = gridPinhole(p.gather(), fr, p.camPos());
                 if (phInGrid == null || p.ownM() != null && fr.m().equals(p.ownM(), 1.0e-4f)) {
-                    continue; // own craft: already gathered in its grid frame
+                    continue; // the projector's own craft is already gathered in its grid frame
                 }
                 collectConeBlockEntities(mc.level, phInGrid, frame++, new Matrix4f(p.view()).mul(fr.m()),
                         new Vec3(fr.rpx(), fr.rpy(), fr.rpz()), out);
@@ -622,7 +620,7 @@ public final class ProjectorDepthMap {
         return kept;
     }
 
-    /** Block entities in one frame's cone, projectors and mirrors left out: their renderers drive captures of their own. */
+    /** Projectors and mirrors are left out of a cone's block entities, since their renderers start captures of their own. */
     private static void collectConeBlockEntities(Level level, ProjectorRenderer.Pinhole ph, int frame, Matrix4f modelView,
                                                  Vec3 origin, List<ConeBlockEntity> out) {
         AABB bounds = ProjectorRenderer.coneAABB(ph).inflate(2.0);
@@ -631,7 +629,7 @@ public final class ProjectorDepthMap {
         BlockEntityRenderDispatcher dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
         for (int cx = SectionPos.blockToSectionCoord(bounds.minX); cx <= SectionPos.blockToSectionCoord(bounds.maxX); cx++) {
             for (int cz = SectionPos.blockToSectionCoord(bounds.minZ); cz <= SectionPos.blockToSectionCoord(bounds.maxZ); cz++) {
-                // getChunk like gridReader: Sable answers plot coords there, and an unloaded chunk comes back empty
+                // getChunk is used, since Sable answers plot coords there and an unloaded chunk comes back empty
                 for (BlockEntity be : level.getChunk(cx, cz).getBlockEntities().values()) {
                     BlockEntityRenderer<BlockEntity> renderer = dispatcher.getRenderer(be);
                     if (renderer == null || be instanceof ProjectorBlockEntity || be instanceof MirrorBlockEntity
@@ -675,7 +673,7 @@ public final class ProjectorDepthMap {
             pose.translate(p.getX() - c.origin().x, p.getY() - c.origin().y, p.getZ() - c.origin().z);
             redirect = forceDist;
             try {
-                // the renderer itself: the dispatcher's view-distance check reads a plot position as millions of blocks away
+                // the renderer is called directly, since the dispatcher would see a plot position as millions of blocks away
                 renderer.render(be, partialTick, pose, forceDist, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
             } catch (Throwable t) {
                 if (loggedActive) TheBeyond.LOGGER.error("Projector block-entity depth render failed for {}", be, t);
@@ -686,7 +684,6 @@ public final class ProjectorDepthMap {
         buf.endBatch();
     }
 
-    /** The world pinhole in a contraption's grid frame, null when that basis is not finite. */
     private static ProjectorRenderer.Pinhole gridPinhole(ProjectorRenderer.Pinhole phWorld, ProjectorRenderer.ContraptionFrame fr,
                                                          Vec3 camPos) {
         Matrix4f minv = fr.minv();
@@ -703,7 +700,6 @@ public final class ProjectorDepthMap {
                 new Vec3(fgv.x, fgv.y, fgv.z), new Vec3(rgv.x, rgv.y, rgv.z), new Vec3(ugv.x, ugv.y, ugv.z), phWorld.coneK());
     }
 
-    /** Entity parts go through {@code entityType}, solid block-model parts through {@code blockType}, a null type drops them. */
     private static final class ProjectorDistEntitySource extends MultiBufferSource.BufferSource {
         private static final ByteBufferBuilder UNUSED = new ByteBufferBuilder(256);
         private static final java.util.LinkedHashMap<RenderType, ByteBufferBuilder> NO_FIXED = new java.util.LinkedHashMap<>();
@@ -755,7 +751,6 @@ public final class ProjectorDepthMap {
         }
     }
 
-    /** Glowing entities draw into the capture without their outline copy, which would leak into the next frame. */
     private static final class CaptureOutlineSource extends OutlineBufferSource {
         CaptureOutlineSource() {
             super(CAPTURE_BUFFER);
@@ -772,7 +767,7 @@ public final class ProjectorDepthMap {
         }
     }
 
-    // Each layer's OWN cutout texture: alpha-testing cape/elytra UVs against the body atlas punches holes in the silhouette.
+    // each layer is tested against its own texture, since cape and elytra UVs on the body atlas would punch holes in the shadow
     private static final Map<RenderType, java.util.Optional<ResourceLocation>> TYPE_TEXTURES = new HashMap<>();
     private static java.lang.reflect.Field rtState;          // CompositeRenderType.state
     private static java.lang.reflect.Field rtTextureState;   // CompositeState.textureState
@@ -808,7 +803,7 @@ public final class ProjectorDepthMap {
             TYPE_TEXTURES.put(type, resolved);
             return resolved.orElse(fallback);
         } catch (Throwable t) {
-            rtReflectionFailed = true; // latch off: never retry-spam
+            rtReflectionFailed = true;
             if (loggedActive) TheBeyond.LOGGER.warn("[Projector DIAG] render-type texture reflection failed — entity layers (cape/elytra) "
                     + "will alpha-test against the body atlas (garbled shadow silhouettes possible)", t);
             return fallback;
@@ -829,7 +824,7 @@ public final class ProjectorDepthMap {
     private static void ensureSized(Slot slot) {
         if (slot.target == null) {
             slot.target = new TextureTarget(BASE_RES, BASE_RES, true, Minecraft.ON_OSX);
-            // RGBA16F instead of RGBA8 so the decal can filter it linearly, which removes the moving-silhouette snap
+            // RGBA16F, since the decal filters this map linearly and a moving shadow's edge would jump between texels otherwise
             GlStateManager._bindTexture(slot.target.getColorTextureId());
             GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA16F, BASE_RES, BASE_RES, 0,
                     GL11.GL_RGBA, GL11.GL_FLOAT, (IntBuffer) null);
@@ -863,12 +858,12 @@ public final class ProjectorDepthMap {
         BlockState at(BlockPos pos);
     }
 
-    /** Grid-frame reader: Sable's chunk cache mixin returns the sub-level chunk for plot coords, cached per chunk. */
     private static BlockReader gridReader(Minecraft mc, Map<Long, LevelChunk> cache) {
         return p -> {
             long ck = ChunkPos.asLong(p.getX() >> 4, p.getZ() >> 4);
             LevelChunk c = cache.get(ck);
             if (c == null) {
+                // Sable's chunk cache mixin answers plot coords with the chunk of the sub-level
                 c = mc.level.getChunk(p.getX() >> 4, p.getZ() >> 4);
                 cache.put(ck, c);
             }
@@ -876,7 +871,6 @@ public final class ProjectorDepthMap {
         };
     }
 
-    /** One walk of a cone: the quads the near pass and the front-only peel pass would each emit, in walk order. */
     private static final class ConeScan {
         int count;
         int[] x = new int[256];
@@ -952,7 +946,7 @@ public final class ProjectorDepthMap {
         if (bounds.maxX - bounds.minX > ProjectorRenderer.MAX_SPAN
                 || bounds.maxY - bounds.minY > ProjectorRenderer.MAX_SPAN
                 || bounds.maxZ - bounds.minZ > ProjectorRenderer.MAX_SPAN) {
-            return scan; // runaway guard
+            return scan;
         }
         BlockPos lo = BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ);
         BlockPos hi = BlockPos.containing(bounds.maxX, bounds.maxY, bounds.maxZ);
@@ -1034,7 +1028,6 @@ public final class ProjectorDepthMap {
         return emitted;
     }
 
-    /** One model quad as 4 POSITION_TEX vertices de-biased by {@code origin}. The atlas UV drives the shader cutout test. */
     private static void emitQuad(VertexConsumer vc, ProjectorRenderer.ModelQuad q, int bx, int by, int bz, Vec3 origin) {
         float[] m = q.pos();
         float[] t = q.uv();
@@ -1049,7 +1042,6 @@ public final class ProjectorDepthMap {
         diag(DIAG_LAST, pos, summary);
     }
 
-    /** Logs a capture summary for pos when it changes, with counts bucketed so jitter does not spam. */
     private static void diag(Map<BlockPos, String> last, BlockPos pos, String summary) {
         String bucketed = BUCKET_NUM.matcher(summary).replaceAll(r -> bucket(Integer.parseInt(r.group(1))));
 
@@ -1064,7 +1056,6 @@ public final class ProjectorDepthMap {
         return n == 0 ? "=0" : n < 10 ? "=1-9" : n < 100 ? "=10-99" : "=100+";
     }
 
-    /** Drops per-frame state on logout, the pooled FBOs survive the session. */
     public static void clear() {
         ACTIVE.clear();
         CAPTURED.clear();

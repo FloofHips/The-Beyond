@@ -11,6 +11,7 @@ import com.thebeyond.client.renderer.RenderFailureLog;
 import com.thebeyond.TheBeyond;
 import com.thebeyond.client.compat.ShaderCompatLib;
 import com.thebeyond.client.compat.VeilCompat;
+import com.thebeyond.client.renderer.FabulousLayers;
 import com.thebeyond.client.renderer.FboTexture;
 import com.thebeyond.client.renderer.MirrorReflection;
 import com.thebeyond.common.block.MirrorBlock;
@@ -57,7 +58,7 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 
-/** Capture happens in captureAll, an offscreen capture mid-frame corrupts the render under Iris, Veil or Sodium. */
+/** Faces are captured in captureAll, since a capture inside the block entity pass corrupts it under Iris, Veil or Sodium. */
 public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBlockEntity> {
 
     private static final int TINT_R = 202, TINT_G = 222, TINT_B = 234;
@@ -66,7 +67,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
     private static final float RENDER_DIST = 11.0f;
     private static final int MAX_REFLECTED_ENTITIES = 16;
     private static final float FACE_OUTSET = 0.003f;
-    private static final int MAX_FBOS = 32;      // also the concurrent-plane cap
+    private static final int MAX_FBOS = 32;
     private static final long STALE_TICKS = 5;
     private static final int MAX_SUBDIV = 32;
     private static final float[] LOD_FRACS = {1.0f, 0.5f, 0.25f, 0.125f};
@@ -75,7 +76,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
     private static final double OCCLUDER_MARGIN = 2.5;
     private static final int MAX_OCCLUDER_BLOCKS = 512;
     private static final int BORDER_DIM = 32;
-    // skips the contraption's mounting blocks flush with the face, a real occluder sits deeper
+    // the layer right in front of the face is taken as what holds the mirror, so only deeper blocks can hide an entity
     private static final double NEAR_FACE_SKIP = 1.0;
     private static final float BORDER_SHADE = 0.05f;
     private static final int BLOB_TESS = 8;
@@ -85,18 +86,16 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
     private static final float BLOB_GROW_DIST = 5.0f;
     private static final int MAX_BLOB_FACES = 600;
     private static final double NEAR_ENTITY = 0.85;
-    // all scratch/cache statics below: render-thread only, no locking
     private static final boolean[] BORDER_OCC = new boolean[BORDER_DIM * BORDER_DIM * BORDER_DIM];
     private static final Vector3f SCRATCH_V3 = new Vector3f();
     private static final Vector4f SCRATCH_V4 = new Vector4f();
     private static final float[] BLOB_AL = new float[(BLOB_TESS + 1) * (BLOB_TESS + 1)];
-    // fetch each chunk once per frame, not per ray (Sable taxes every getChunk)
     private static final Long2ObjectOpenHashMap<LevelChunk> LOS_CHUNK_CACHE = new Long2ObjectOpenHashMap<>();
     private static final int ENTITY_REFRESH_TICKS = 4;
     private static final int MAX_LOS_RECOMPUTES_PER_FRAME = 4;
 
     private static final Long2ObjectOpenHashMap<Slot> SLOTS = new Long2ObjectOpenHashMap<>();
-    // glint types get buffers of their own: an enchanted item opens its glint and its base buffer at the same time
+    // glint types get buffers of their own because an enchanted item opens its glint and its base buffer at the same time
     private static final MultiBufferSource.BufferSource FBO_BUFFER =
             MultiBufferSource.immediateWithBuffers(glintBuffers(), new ByteBufferBuilder(2048));
     private static final boolean[] TEX_SLOT_USED = new boolean[MAX_FBOS];
@@ -120,7 +119,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         final ResourceLocation texture;
         final FboTexture fboTexture = new FboTexture();
         TextureTarget target;
-        Vec3 worldPoint;   // absolute, so captureAll re-derives against the live camera
+        Vec3 worldPoint;
         Vec3 worldNormal;
         BlockPos mirrorPos;
         Direction facing;
@@ -130,7 +129,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         List<Entity> reflected;
         long reflectedTick = Long.MIN_VALUE;
         boolean packPath;
-        final Matrix4f sampleVP = new Matrix4f(); // main proj·view·(−camPos): world point → screen UV
+        final Matrix4f sampleVP = new Matrix4f();
         int texIndex = -1;
 
         Slot(ResourceLocation texture) {
@@ -150,7 +149,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         }
         SubLevel sub = Sable.HELPER.getContaining(be.getLevel(), be.getBlockPos());
         if (sub == null) {
-            return;  // the main world goes through the world-event reflection path
+            return;
         }
         BlockState st = be.getBlockState();
         if (!(st.getBlock() instanceof MirrorBlock)) {
@@ -162,7 +161,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         }
 
         Vec3 camPos = SableReflectionFrame.camPos();
-        // Sable baked the local->render transform into this pose, so the plane already follows the sub-level
         Matrix4f m = pose.last().pose();
         long now = mc.level.getGameTime();
         long subBits = subLevelKeyBits(sub, partialTick);
@@ -180,7 +178,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
             if (planeDist > RENDER_DIST) {
                 continue;
             }
-            // front-face cull, a back face z-fights the block body
+            // a face turned away from the camera would z-fight with the body of the block
             if (p.x * nf.x + p.y * nf.y + p.z * nf.z >= 0.0) {
                 continue;
             }
@@ -208,14 +206,14 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
             slot.lastSeenTick = now;
 
             if (slot.target == null) {
-                continue; // one-frame warm-up: not captured yet
+                continue;
             }
             int alpha = (int) (Mth.clamp(fadeFor(planeDist), 0.0f, 1.0f) * 255.0f);
             PoseStack.Pose ps = pose.last();
             float[][] corners = faceQuad(facing, FACE_OUTSET);
             if (slot.packPath) {
                 VertexConsumer vc = buf.getBuffer(BeyondRenderTypes.mirrorPack(slot.texture));
-                // light the cell in front of the face (the plot sits under open sky), max subdivision stops grazing UV tears
+                // the light is taken where the ship is seen, since Sable keeps its blocks far away under an open sky
                 int ambient = LevelRenderer.getLightColor(mc.level, BlockPos.containing(camPos.x + p.x + nf.x / nlen * 0.5,
                         camPos.y + p.y + nf.y / nlen * 0.5, camPos.z + p.z + nf.z / nlen * 0.5));
                 int subdiv = MAX_SUBDIV;
@@ -238,7 +236,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         }
     }
 
-    /** Runs at AFTER_SOLID_BLOCKS, a safe between-passes point for an offscreen FBO. */
     static void captureAll(Matrix4f mainProj, Matrix4f mainView, Vec3 camPos, float pt, Frustum frustum) {
         if (SLOTS.isEmpty()) {
             return;
@@ -264,6 +261,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         Matrix4fStack mvStack = RenderSystem.getModelViewStack();
         mvStack.pushMatrix();
         boolean veilSuspended = VeilCompat.suspendBuffers();
+        FabulousLayers.Layers layers = FabulousLayers.hide();
         try {
             for (Iterator<Slot> it = SLOTS.values().iterator(); it.hasNext(); ) {
                 Slot slot = it.next();
@@ -291,6 +289,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                     if (slot.target == null) {
                         slot.target = new TextureTarget(fw, fh, true, Minecraft.ON_OSX);
                         slot.target.setFilterMode(GL11.GL_NEAREST);
+                        slot.fboTexture.setId(slot.target.getColorTextureId());
                         mc.getTextureManager().register(slot.texture, slot.fboTexture);
                     } else if (slot.target.width != fw || slot.target.height != fh) {
                         slot.target.resize(fw, fh, Minecraft.ON_OSX);
@@ -302,6 +301,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                 }
             }
         } finally {
+            FabulousLayers.show(layers);
             VeilCompat.resumeBuffers(veilSuspended);
             mvStack.popMatrix();
             RenderSystem.applyModelViewMatrix();
@@ -312,7 +312,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
 
     private static void captureSlot(Slot slot, Matrix4f mainProj, Matrix4f mainView, Vec3 camPos, float pt,
                                     EntityRenderDispatcher disp, Minecraft mc) {
-        // the plane comes from this frame's transform, the BER's is a frame stale and desyncs the FBO from the face
+        // the plane follows this frame's transform, since the one of the block entity pass is a frame old and slides off the face
         SubTransform st = resolveSubTransform(slot, camPos, pt, mc);
         if (st != null) {
             float[] fcp = faceCenterLocal(slot.facing);
@@ -336,7 +336,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         Matrix4f modelView = new Matrix4f(mainView).mul(reflect);
         MirrorReflection.applyObliqueNearClip(proj, mainView, n, p0rel);
 
-        // pack overrides our gl_FragCoord shader, so sample via explicit UVs from the main (unclipped) VP
         slot.packPath = ShaderCompatLib.isShaderPackActive();
         if (slot.packPath) {
             slot.sampleVP.set(mainProj).mul(mainView)
@@ -344,7 +343,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         }
 
         long now = mc.level.getGameTime();
-        // first/empty selection bypasses the per-frame budget, else an empty list latches as the budget moves on
         boolean trulyFirst = slot.reflected == null;
         boolean latchedEmpty = !trulyFirst && slot.reflected.isEmpty();
         boolean dueByTick = Math.abs(now - slot.reflectedTick) >= ENTITY_REFRESH_TICKS;
@@ -374,12 +372,11 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
 
         mvStack.set(modelView);
         RenderSystem.applyModelViewMatrix();
-        // world-frame occluders, not modelViewB, flushing their depth before the entities
         MirrorReflection.renderOccluderDepth(FBO_BUFFER, reflected, camPos, mc, n, slot.worldPoint);
         MirrorReflection.setupLevelLighting(mc);
         disp.setRenderShadow(false);
         int held = slot.packPath ? MirrorReflection.playerHeldLight(mc) : 0;
-        GL11.glFrontFace(GL11.GL_CW); // reflection flips winding
+        GL11.glFrontFace(GL11.GL_CW); // the reflection flips the winding
         try {
             for (Entity e : reflected) {
                 if (e.isRemoved()) {
@@ -408,13 +405,12 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
             disp.setRenderShadow(true);
         }
 
-        // after the entities, so reflected bodies still occlude the shade (depth-test, no depth-write)
+        // the shade is drawn after the entities, since it tests their depth and writes none
         if (sf != null) {
             mvStack.set(sf.modelViewB);
             RenderSystem.applyModelViewMatrix();
             renderOcclusionShadeSub(sf, mc);
         }
-        // same shade pass, world-frame occluders
         mvStack.set(modelView);
         RenderSystem.applyModelViewMatrix();
         MirrorReflection.renderOcclusionShade(FBO_BUFFER, reflected, n, slot.worldPoint, camPos, mc);
@@ -432,7 +428,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         return -1;
     }
 
-    /** Per-contraption key bits, else two momentarily-coplanar contraptions collide on one slot and ghost. */
     private static long subLevelKeyBits(SubLevel sub, float partialTick) {
         if (!(sub instanceof ClientSubLevel csl)) {
             return 0L;
@@ -440,10 +435,9 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         csl.renderPose(partialTick);
         Vector3dc rp = csl.renderPose().rotationPoint();
         int h = (Mth.floor(rp.x()) * 31 + Mth.floor(rp.y())) * 31 + Mth.floor(rp.z());
-        return h & 0x1FFFFFFFL; // 29 bits, sits above facing(3)+coord(32)
+        return h & 0x1FFFFFFFL;
     }
 
-    /** Key = pivot + facing + face-plane coord, so coplanar faces share a slot. */
     private static long planeKeyLong(long subBits, BlockPos pos, Direction facing) {
         int coord = switch (facing) {
             case DOWN -> pos.getY();
@@ -456,7 +450,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         return (subBits << 35) | ((long) facing.get3DDataValue() << 32) | (coord & 0xFFFFFFFFL);
     }
 
-    /** Pays Sable's bounds mixin once per chunk instead of per cell, valid only within one captureAll. */
     private static BlockState cachedState(net.minecraft.world.level.Level level, BlockPos pos) {
         long ckey = ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4);
         LevelChunk chunk = LOS_CHUNK_CACHE.get(ckey);
@@ -483,7 +476,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
             }
             front.add(e);
         }
-        // Players first, then other living bodies: the cap is small, and dropped items must not crowd them out.
         front.sort(Comparator.<Entity>comparingInt(MirrorSableRenderer::reflectionPriority)
                 .thenComparingDouble(e -> e.distanceToSqr(point.x, point.y, point.z)));
 
@@ -518,7 +510,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         return false;
     }
 
-    /** A voxel walk where only a full opaque non-mirror cube blocks, clip() per ray would dominate capture. */
+    /** Sight is walked block by block since many clip() calls are slow, and long ways are given up as a ship can be far off. */
     private static boolean hasLineOfSight(Entity e, Vec3 eye, Vec3 target) {
         var level = e.level();
         double dx = target.x - eye.x, dy = target.y - eye.y, dz = target.z - eye.z;
@@ -526,7 +518,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         if (dist < 1.0e-4) {
             return true;
         }
-        // reject a pathological ray: an entity that switched reference frame this frame spans ~2e7
         if (dist > RENDER_DIST * 2.0) {
             return false;
         }
@@ -566,7 +557,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         return Mth.lerp(t, ALPHA_NEAR, ALPHA_FAR);
     }
 
-    /** Hysteresis dead-zone so a drifting distance can't resize the FBO every frame at a band edge. */
     private static int lodBandFor(double dist, int prevBand) {
         int band = 0;
         while (band < LOD_BANDS.length && dist > LOD_BANDS[band]) {
@@ -592,7 +582,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         };
     }
 
-    /** Must match MirrorReflection's face. */
     private static float[][] faceQuad(Direction facing, float e) {
         return switch (facing) {
             case SOUTH -> new float[][]{{0, 0, 1 + e}, {1, 0, 1 + e}, {1, 1, 1 + e}, {0, 1, 1 + e}};
@@ -600,7 +589,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
             case EAST -> new float[][]{{1 + e, 0, 0}, {1 + e, 0, 1}, {1 + e, 1, 1}, {1 + e, 1, 0}};
             case UP -> new float[][]{{0, 1 + e, 0}, {1, 1 + e, 0}, {1, 1 + e, 1}, {0, 1 + e, 1}};
             case DOWN -> new float[][]{{0, -e, 1}, {1, -e, 1}, {1, -e, 0}, {0, -e, 0}};
-            default -> new float[][]{{1, 0, -e}, {0, 0, -e}, {0, 1, -e}, {1, 1, -e}}; // NORTH
+            default -> new float[][]{{1, 0, -e}, {0, 0, -e}, {0, 1, -e}, {1, 1, -e}};
         };
     }
 
@@ -628,8 +617,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
     }
 
 
-    // vertices are emitted relative to the rotation point, raw grid coords near 2e7 lose sub-block float precision
-
     private static final class SubBlockFrame {
         final Matrix4f modelViewB;
         final Vec3 planePoint;
@@ -653,7 +640,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         }
     }
 
-    /** M maps (gridCoord − rotationPoint) → camera-relative visible space. */
     private record SubTransform(Matrix4f m, Matrix4f minv, double rpx, double rpy, double rpz) {
     }
 
@@ -669,7 +655,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         if (cached != null) {
             return cached;
         }
-        csl.renderPose(pt); // side-effect: populate the interpolated-pose cache for this tick
+        csl.renderPose(pt);
         Vector3dc rp = csl.renderPose().rotationPoint();
         Matrix4f m = csl.getRenderData().getTransformation(camPos.x, camPos.y, camPos.z, new Matrix4f());
         Matrix4f minv = new Matrix4f(m).invert();
@@ -678,7 +664,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         return st;
     }
 
-    /** Null when it can't be built: block occlusion is skipped, entities still reflect. */
     private static SubBlockFrame resolveSubFrame(SubTransform st, Slot slot, List<Entity> reflected, Vec3 camPos,
                                                  Matrix4f modelView) {
         if (st == null || reflected.isEmpty()) {
@@ -699,7 +684,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         for (Entity e : reflected) {
             boxes.add(gridAabb(e.getBoundingBox(), minv, camPos, rpx, rpy, rpz));
         }
-        // degenerate transform (mid-spawn zero scale → non-finite inverse): skip occlusion
         for (double[] g : boxes) {
             for (double val : g) {
                 if (!Double.isFinite(val)) {
@@ -710,7 +694,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         return new SubBlockFrame(modelViewB, planePoint, planeNormal, camGx, camGy, camGz, rpx, rpy, rpz, boxes);
     }
 
-    /** All 8 corners through M⁻¹ since the box rotates. */
     private static double[] gridAabb(AABB b, Matrix4f minv, Vec3 camPos, double rpx, double rpy, double rpz) {
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
@@ -748,7 +731,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                     + n.z * ((n.z > 0 ? b[5] : b[2]) - p0.z);
             dMax = Math.max(dMax, far);
         }
-        // bound the scan: a degenerate/oversized box makes betweenClosed iterate astronomically and hang
+        // a degenerate or oversized box would make betweenClosed walk for so long that the game hangs
         if (!Double.isFinite(maxX - minX) || !Double.isFinite(maxY - minY) || !Double.isFinite(maxZ - minZ)
                 || (maxX - minX) + 2 * OCCLUDER_MARGIN > BORDER_DIM
                 || (maxY - minY) + 2 * OCCLUDER_MARGIN > BORDER_DIM
@@ -778,6 +761,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                 if (quads.length == 0) {
                     continue;
                 }
+                // these are relative to the rotation point, since ships sit 20 million blocks out, where a float has no fractions
                 float ox = (float) (pos.getX() - sf.rpx), oy = (float) (pos.getY() - sf.rpy), oz = (float) (pos.getZ() - sf.rpz);
                 for (int qi = 0; qi + 11 < quads.length; qi += 12) {
                     vc.addVertex(quads[qi] + ox, quads[qi + 1] + oy, quads[qi + 2] + oz);
@@ -825,7 +809,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         if (dx < 1 || dy < 1 || dz < 1 || dx > BORDER_DIM || dy > BORDER_DIM || dz > BORDER_DIM) {
             return;
         }
-        Arrays.fill(BORDER_OCC, 0, dx * dy * dz, false); // only [0, dx*dy*dz) is ever read
+        Arrays.fill(BORDER_OCC, 0, dx * dy * dz, false);
         boolean any = false;
         BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
         for (int ix = 0; ix < dx; ix++) {
@@ -862,7 +846,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                         continue;
                     }
                     int wx = bx + ix, wy = by + iy, wz = bz + iz;
-                    // per-cell nearest body (not a global pick) → multiplayer-safe
                     double[] ne = null;
                     double best = Double.MAX_VALUE;
                     for (double[] b : boxes) {
@@ -888,7 +871,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                     BlockState bs = cachedState(level, mp);
                     VoxelShape vs = bs.getShape(level, mp);
                     AABB sb = vs.bounds();
-                    // shape-aware (air in a cell counts as open) so a stack shows its real silhouette edges
                     boolean topOpen;
                     if (sb.maxY < 1.0 - 1.0e-4) {
                         topOpen = true;
@@ -921,7 +903,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                         if (blobs >= MAX_BLOB_FACES) {
                             break;
                         }
-                        // emitted coords and falloff centre both de-biased so the in-shader distance matches the grid radius
                         double rbx = wx - sf.rpx, rby = wy - sf.rpy, rbz = wz - sf.rpz;
                         float aMinX = (float) (rbx + a.minX), aMaxX = (float) (rbx + a.maxX);
                         float aMinY = (float) (rby + a.minY), aMaxY = (float) (rby + a.maxY);
@@ -938,7 +919,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                         if (exNZ) { blobFace3D(vc, 2, aMinZ, aMinX, aMaxX, aMinY, aMaxY, pcx, cy, pcz, rad, c); blobs++; }
                         if (exPZ) { blobFace3D(vc, 2, aMaxZ, aMinX, aMaxX, aMinY, aMaxY, pcx, cy, pcz, rad, c); blobs++; }
                     }
-                    // a passable block (empty collision) shades the surface it's mounted on, not just itself
                     if (bs.getCollisionShape(level, mp).isEmpty()) {
                         for (Direction sd : Direction.values()) {
                             if (blobs >= MAX_BLOB_FACES) {
@@ -958,7 +938,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                             if (!cachedState(level, mp.set(wx + sd.getStepX(), wy + sd.getStepY(), wz + sd.getStepZ())).canOcclude()) {
                                 continue;
                             }
-                            // centre kept in grid space (cc*) for the radius, de-biased only at blobFace3D
                             double rbx = wx - sf.rpx, rby = wy - sf.rpy, rbz = wz - sf.rpz;
                             int orient;
                             float fx, fa0, fa1, fb0, fb1;
@@ -994,7 +973,6 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
         vc.addVertex(x1, y0, z0); vc.addVertex(x1, y1, z0); vc.addVertex(x1, y1, z1); vc.addVertex(x1, y0, z1);
     }
 
-    /** Alpha falls off from a shared 3D centre so the blob wraps across faces (orient 0 horizontal, 1 X, 2 Z). */
     private static void blobFace3D(VertexConsumer vc, int orient, float fixed,
                                    float a0, float a1, float b0, float b1,
                                    double px, double py, double pz, float r, float c) {
@@ -1020,7 +998,7 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                 if (a00 + a10 + a11 + a01 < 0.004f) {
                     continue;
                 }
-                if (a00 + a11 > a10 + a01) { // flip the diagonal so the radial gradient has no triangle seam
+                if (a00 + a11 > a10 + a01) { // this square is cut along its other diagonal, or the round shade would show a seam
                     emit3D(vc, orient, fixed, aB, bA, c, a10);
                     emit3D(vc, orient, fixed, aB, bB, c, a11);
                     emit3D(vc, orient, fixed, aA, bB, c, a01);

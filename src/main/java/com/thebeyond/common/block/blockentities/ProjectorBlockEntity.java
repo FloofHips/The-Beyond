@@ -1,5 +1,6 @@
 package com.thebeyond.common.block.blockentities;
 
+import com.google.common.collect.MapMaker;
 import com.thebeyond.api.compat.BeyondCompatHooks;
 import com.thebeyond.client.menu.ProjectorMenu;
 import com.thebeyond.common.block.ProjectorAcceptance;
@@ -16,6 +17,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
@@ -38,13 +40,15 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
+import java.util.Set;
+
 import static com.thebeyond.common.block.ProjectorBlock.FACING;
 
 public class ProjectorBlockEntity extends BlockEntity implements Container, MenuProvider {
     public static final int SLOTS = 4;
 
-    /** Client side only, walked by the renderer's per-pixel passes. */
-    public static final java.util.Set<ProjectorBlockEntity> LOADED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    public static final Set<ProjectorBlockEntity> LOADED = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 
     @Override
     public void clearRemoved() {
@@ -60,13 +64,11 @@ public class ProjectorBlockEntity extends BlockEntity implements Container, Menu
         LOADED.remove(this);
     }
 
-    // the order is the wire contract (the ProjectorSetModePayload byte), keep it in step with menu, screen and renderer
     public static final int MODE_MIXUP = 0;
     public static final int MODE_CAROUSEL = 1;
     public static final int MODE_LINE = 2;
     public static final int MODE_QUADRANT = 3;
 
-    // button labels in MODE order, raw strings so this class still loads on the server
     public static final String[] MODE_KEYS = {"screen.the_beyond.projector.mix_up", "screen.the_beyond.projector.carousel",
             "screen.the_beyond.projector.line", "screen.the_beyond.projector.quadrant"};
 
@@ -112,7 +114,6 @@ public class ProjectorBlockEntity extends BlockEntity implements Container, Menu
         return items;
     }
 
-    /** Slot order is a contract: the renderer's mode math indexes into this. */
     public int[] filledSlots() {
         int n = 0;
         int[] tmp = new int[SLOTS];
@@ -147,7 +148,6 @@ public class ProjectorBlockEntity extends BlockEntity implements Container, Menu
         return state.getValue(ProjectorBlock.POWERED) ? 1 : 0;
     }
 
-    /** No clamp: render wraps the index modulo the filled-slot count. */
     public void advanceCarousel() {
         carouselIndex++;
         setChanged();
@@ -303,7 +303,6 @@ public class ProjectorBlockEntity extends BlockEntity implements Container, Menu
         clearSlots();
     }
 
-    /** clear() throws on the fixed-size NonNullList, so the slots reset in place. */
     private void clearSlots() {
         for (int i = 0; i < items.size(); i++) {
             items.set(i, ItemStack.EMPTY);
@@ -321,7 +320,7 @@ public class ProjectorBlockEntity extends BlockEntity implements Container, Menu
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        clearSlots();  // loadAllItems writes only present slots, so an emptied slot would stay stale on the client
+        clearSlots(); // loadAllItems skips empty slots, so an old slide would stay on the client
         ContainerHelper.loadAllItems(tag, items, registries);
         mode = tag.getInt("Mode");
         carouselIndex = tag.getInt("CarouselIndex");
@@ -356,5 +355,10 @@ public class ProjectorBlockEntity extends BlockEntity implements Container, Menu
     @Override
     public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
         return new ProjectorMenu(containerId, inventory, this, this.dataAccess, this.getBlockPos());
+    }
+
+    @Override
+    public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
+        buffer.writeBlockPos(this.getBlockPos());
     }
 }

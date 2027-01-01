@@ -131,6 +131,7 @@ public class BeyondEntityTypes {
             ENTITY_TYPES.register("entropic_block",
                     () -> EntityType.Builder.<LivingBlock>of(LivingBlock::new, MobCategory.MISC)
                             .sized(1, 1)
+                            .noSummon()
                             .clientTrackingRange(4)
                             .updateInterval(1)
                             .build(ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "entropic_block").toString()));

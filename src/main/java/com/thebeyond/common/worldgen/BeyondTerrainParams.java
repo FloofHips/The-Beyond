@@ -8,11 +8,10 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 /** Datapack knobs of the End coordinate transform, from the dimension JSON's optional terrain_params. */
 public record BeyondTerrainParams(int wrapRange, double warpAmplitude, double warpScale) {
 
-    /** The wrap pivot sits past the 50k lore radius, and a faint warp blurs its reflection line. */
+    // the terrain mirrors itself this far out, and the faint warp bends the line where the copy starts
     public static final BeyondTerrainParams DEFAULTS = new BeyondTerrainParams(
             500000, 50.0, 0.001);
 
-    // Validation bounds.
     public static final int    MIN_WRAP_RANGE = 50000;
     public static final int    MAX_WRAP_RANGE = 1000000;
     public static final double MIN_WARP_AMPLITUDE = 0.0;     // 0 = disabled
@@ -20,7 +19,6 @@ public record BeyondTerrainParams(int wrapRange, double warpAmplitude, double wa
     public static final double MIN_WARP_SCALE = 1.0e-6;
     public static final double MAX_WARP_SCALE = 1.0e-2;
 
-    /** Validates at construction so the record is always in a sane state regardless of source. */
     public BeyondTerrainParams {
         if (wrapRange < MIN_WRAP_RANGE || wrapRange > MAX_WRAP_RANGE) {
             throw new IllegalArgumentException(
@@ -46,7 +44,6 @@ public record BeyondTerrainParams(int wrapRange, double warpAmplitude, double wa
         }
     }
 
-    /** Unvalidated decode target for CODEC. */
     private record Raw(int wrapRange, double warpAmplitude, double warpScale) {}
 
     /** Raw fields default one by one, then the compact constructor turns a bad value into a logged DataResult error. */
@@ -72,6 +69,5 @@ public record BeyondTerrainParams(int wrapRange, double warpAmplitude, double wa
                     params.wrapRange(), params.warpAmplitude(), params.warpScale()))
     );
 
-    /** Full Codec form for nested use (e.g. {@code BeyondEndBiomeSource} wraps it with {@code optionalFieldOf}). */
     public static final Codec<BeyondTerrainParams> FULL_CODEC = CODEC.codec();
 }

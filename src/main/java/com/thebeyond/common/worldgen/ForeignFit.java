@@ -35,8 +35,8 @@ public final class ForeignFit {
         return Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, Math.max(bb.getXSpan(), bb.getZSpan()) / 2));
     }
 
-    /** True when every piece is a feature element, whose one-block box says nothing of what the feature builds. */
     public static boolean featureOnly(StructurePiecesBuilder pieces) {
+        // a feature element has a box of one block, which says nothing of what the feature builds
         if (pieces == null || pieces.isEmpty()) return false;
         for (StructurePiece p : pieces.build().pieces()) {
             if (!(p instanceof PoolElementStructurePiece pe) || !(pe.getElement() instanceof FeaturePoolElement)) return false;
@@ -103,17 +103,15 @@ public final class ForeignFit {
 
     public static final int GROUND_REACH = 8;
 
-    /** A piece's ground floor: its lowest course with blocks and the columns starting there or one above, x in the high word. */
     public record Course(int y, it.unimi.dsi.fastutil.longs.LongOpenHashSet cols,
             it.unimi.dsi.fastutil.longs.LongOpenHashSet raised, it.unimi.dsi.fastutil.longs.LongOpenHashSet pads) {}
 
-    /** A floor-course block with no full block on it (open, a rail, a post, a slab) reads as paving. */
     static boolean padTop(@org.jetbrains.annotations.Nullable net.minecraft.world.level.block.state.BlockState above) {
         return above == null || above.isAir() || above.is(net.minecraft.world.level.block.Blocks.STRUCTURE_VOID)
                 || !above.isCollisionShapeFullBlock(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO);
     }
 
-    /** Share of the ground floor's soles the seat keeps at or over their island top, the carve opening the bumps above. */
+    // the seat keeps this share of the ground floor at or over the island's top, and the carve opens the bumps above it
     static final double SEAT_SHARE = 0.75;
 
     public static int groundSeat(Course floor, int boxFloor, int sampledTop) {
@@ -146,7 +144,6 @@ public final class ForeignFit {
     public static final int FIT_REACH = 16;
     public static final double FIT_NEED = 0.75;
 
-    /** A seat: the sideways move, the box floor there, and the shares of ground floor held and of apron with island near. */
     public record Fit(int dx, int dz, int seat, double held, double apron) {}
 
     public static Fit groundFit(Course floor, int boxFloor, int sampledTop) {
@@ -165,7 +162,7 @@ public final class ForeignFit {
         BeyondEndChunkGenerator.ColumnScratch scr = BeyondEndChunkGenerator.getColumnScratch();
         Fit here = fitAt(xs, zs, rel, apron[0], apron[1], 0, 0, (x, z) -> topNear(x, z, sampledTop, GROUND_REACH, scr));
         if (here.held() >= 1.0 && here.apron() >= 1.0) return here;
-        // Every column a move can reach is read once: moves share most of their columns.
+        // the tops that the moves can reach are read into a table first, since the moves share most of their columns
         int m = FIT_REACH + CityGroundPlan.APRON + 1;
         int gx = x0 - m, gz = z0 - m, w = x1 - x0 + 1 + 2 * m, d = z1 - z0 + 1 + 2 * m;
         int[] tops = new int[w * d];
@@ -245,7 +242,6 @@ public final class ForeignFit {
         return hi;
     }
 
-    /** Share of a placed ground floor the island holds, as the ground plan reads it. */
     public static double floorHeld(Course floor) {
         if (floor.cols().isEmpty()) return 1.0;
         BeyondEndChunkGenerator.ColumnScratch scr = BeyondEndChunkGenerator.getColumnScratch();
@@ -259,8 +255,8 @@ public final class ForeignFit {
         return (double) held / floor.cols().size();
     }
 
-    /** Pieces reaching over CityGroundPlan.STEP under the start's floor sink by design: a pedestal would leave them hanging. */
     public static boolean sinks(List<StructurePiece> pieces, @org.jetbrains.annotations.Nullable StructureTemplateManager tm) {
+        // pieces that reach this far under the start's floor sink by design, and a pedestal would leave them hanging
         return sinkDepth(pieces, tm) > CityGroundPlan.STEP;
     }
 

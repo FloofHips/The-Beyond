@@ -48,7 +48,6 @@ public final class PancakeScan {
         FIRST_SPOT.clear();
     }
 
-    /** {@code structureBiomes} null falls back to {@code #is_end}. Cached. */
     public static int[] pickEndBiomeSpotInChunk(ChunkGenerator gen, int chunkX, int chunkZ,
                                                   LevelHeightAccessor level, RandomState rs,
                                                   HolderSet<Biome> structureBiomes) {
@@ -81,7 +80,6 @@ public final class PancakeScan {
         return n - 1;
     }
 
-    /** Null return means callers should fall back to topmost projection. */
     public static int[] pickEndBiomeLayerInChunk(ChunkGenerator gen, int chunkX, int chunkZ,
                                                   LevelHeightAccessor level, RandomState rs,
                                                   HolderSet<Biome> structureBiomes, int minHeadroom) {
@@ -97,7 +95,6 @@ public final class PancakeScan {
                 radius, stride, fraction, Integer.MAX_VALUE);
     }
 
-    /** {@code maxSeatY} caps the seat itself: terrain above a tall structure is the carve's problem, not a reason to reject. */
     public static int[] pickEndBiomeLayerInChunk(ChunkGenerator gen, int chunkX, int chunkZ,
                                                   LevelHeightAccessor level, RandomState rs,
                                                   HolderSet<Biome> structureBiomes, int minHeadroom,
@@ -115,7 +112,6 @@ public final class PancakeScan {
                 radius, stride, fraction, maxSeatY, flushTol), chunkX, chunkZ);
     }
 
-    /** Every layer seat of the chunk in weighted-draw order, the first being what {@link #pickEndBiomeLayerInChunk} returns. */
     public static java.util.List<int[]> orderedEndBiomeLayersInChunk(ChunkGenerator gen, int chunkX, int chunkZ,
                                                   LevelHeightAccessor level, RandomState rs,
                                                   HolderSet<Biome> structureBiomes, int minHeadroom) {
@@ -182,7 +178,6 @@ public final class PancakeScan {
         return cands.get(pickWeightedIndex(w, w.length, seed));
     }
 
-    /** The solid top itself (not plus one), MIN_VALUE when none qualifies. */
     public static int pickColumnPancakeY(ChunkGenerator gen, int x, int z, LevelHeightAccessor level, RandomState rs,
                                          HolderSet<Biome> structureBiomes, int minHeadroom, int radius) {
         return pickColumnPancakeY(gen, x, z, level, rs, structureBiomes, minHeadroom, radius,
@@ -210,7 +205,7 @@ public final class PancakeScan {
         }
         if (cands.isEmpty()) return Integer.MIN_VALUE;
         long seed = ((long) (x >> 4)) * SEED_P1 ^ ((long) (z >> 4)) * SEED_P2;
-        // Top-down scan: index 0 is the column's highest qualifier, de-weighted vs. lower layers.
+        // index 0 is the highest layer, since the scan runs from the top down, and it weighs less than the ones below
         int[] w = new int[cands.size()];
         for (int i = 0; i < w.length; i++) w[i] = i == 0 ? 1 : LOWER_LAYER_WEIGHT;
         return cands.get(pickWeightedIndex(w, w.length, seed));
@@ -331,7 +326,7 @@ public final class PancakeScan {
 
     public static final int FLUSH_TOLERANCE = 3;
 
-    /** {radius, coverage, flush tolerance}, strict to loose. Late rungs narrow the radius, as low coverage accepts a needle. */
+    // radius, coverage and flush tolerance, strict first. The last rows look closer in, since low coverage accepts a thin spike
     public static final double[][] FOOTPRINT_COVERAGE_TIERS = {
             { FOOTPRINT_SUPPORT_RADIUS, FOOTPRINT_SUPPORT_FRACTION, FLUSH_TOLERANCE },
             { FOOTPRINT_SUPPORT_RADIUS, 0.30, FLUSH_TOLERANCE },
@@ -392,7 +387,6 @@ public final class PancakeScan {
         return solid >= MIN_SOLID_NEIGHBOURS;
     }
 
-    /** Abstracts the solidity source (production density model vs. a synthetic island in tests). */
     @FunctionalInterface
     public interface SolidProbe { boolean isSolid(int x, int y, int z); }
 
@@ -427,17 +421,17 @@ public final class PancakeScan {
 
     public static final int COVERAGE_WEIGHT_SPAN = 8;
 
-    /** Snaps a chunk-wide seat onto the structure's own column, since the pancake that fits the chunk can be a corner away. */
     public static int seatOnOwnColumn(ChunkGenerator gen, int x, int z, int scanY, int slack,
             LevelHeightAccessor height, net.minecraft.world.level.levelgen.RandomState random) {
         try {
+            // the layer that fits the chunk can lie a corner away, so the seat is read again on the structure's own column
             NoiseColumn column = gen.getBaseColumn(x, z, height, random);
             int top = Math.min(scanY + slack, height.getMaxBuildHeight() - 1);
             int floor = Math.max(scanY - slack, height.getMinBuildHeight() + 1);
             for (int y = top; y >= floor; y--) {
                 if (!column.getBlock(y).isAir()) return y + 1;
             }
-        } catch (Throwable ignored) { /* fail-soft: the chunk scan's own Y stands */ }
+        } catch (Throwable ignored) { /* the height from the chunk scan stands */ }
         return scanY;
     }
 }

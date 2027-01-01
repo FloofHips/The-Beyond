@@ -14,8 +14,7 @@ out vec2 texCoord0;
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
-    // RADIAL distance from the lens; Position is the entity's CPU-baked camera-relative world pos, so the lens sits at
-    // view-space origin like the block dist shader. METRIC PIN: must equal the block dist vsh and the decal. Never axial.
+    // measured from the lens and not along its axis, since the decal compares this with its own length(worldRel - ProjectorEye)
     coneDist = length((ModelViewMat * vec4(Position, 1.0)).xyz);
     texCoord0 = UV0;
 }

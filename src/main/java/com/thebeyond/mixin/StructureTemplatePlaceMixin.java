@@ -32,9 +32,9 @@ public abstract class StructureTemplatePlaceMixin {
         if (!the_beyond$vetoApplies(serverLevel)) {
             return original.call(serverLevel, offset, pos, settings, random, flags);
         }
-        // No scope here: one per template resets the ledger between pieces and re-seals End City junctions.
         StructurePlaceSettings placed =
                 BeyondStructureCarver.TERRAIN_MATCHING_IS_RIGID ? the_beyond$withoutGravity(settings) : settings;
+        // no scope is opened here, since one for each template would forget the blocks of the piece before it
         ForeignStructureWrite.enter();
         try {
             boolean ok = original.call(serverLevel, offset, pos, placed, random, flags);
@@ -45,7 +45,6 @@ public abstract class StructureTemplatePlaceMixin {
         }
     }
 
-    /** Matches the veto's gates, so it never arms a Beyond flag in another dimension or another mod's End. */
     private static boolean the_beyond$vetoApplies(ServerLevelAccessor accessor) {
         if (SanctionedWrite.isSanctioned()) return false;
         try {

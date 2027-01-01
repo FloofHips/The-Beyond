@@ -45,7 +45,7 @@ public abstract class IslandCarveProtectionMixin {
             }
             return;
         }
-        // feature-piercing veto, disarmed while the structure places itself, void crystals may still hang through air
+        // features stay out of a structure, except while it places itself, and void crystals may still hang inside it
         if (FeatureGuard.blocksFeatureAt(pos.getX(), pos.getY(), pos.getZ())) {
             if (state.is(BeyondBlocks.VOID_CRYSTAL.get())) {
                 if (FeatureGuard.debugLogs && !BeyondGenDiagnostics.loggedCrystalAllow) {
@@ -53,7 +53,7 @@ public abstract class IslandCarveProtectionMixin {
                     com.thebeyond.TheBeyond.LOGGER.debug(
                             "[FeatureGuard] void-crystal allowlisted (hangs full) at {}", pos);
                 }
-                return;   // allow
+                return;
             }
             cir.setReturnValue(false);
             ForeignStructureWrite.Scope hit = ForeignStructureWrite.currentScope();
@@ -89,7 +89,6 @@ public abstract class IslandCarveProtectionMixin {
             scope.selfOverwrite++;
             return;
         }
-        // A degenerate carve mask (1x1x1 feature pool box) cannot clear, so authored air must open it.
         if (scope != null && the_beyond$selfHollowing(scope.structureId)) return;
         BlockState existing = self.getBlockState(pos);
         if (existing.isAir()) return;
@@ -110,6 +109,7 @@ public abstract class IslandCarveProtectionMixin {
         ResourceLocation key = ResourceLocation.tryParse(id);
         if (key == null) return false;
         StructureIntegrationProfile p = BeyondForeignStructureProfiles.get(key);
+        // a structure of feature pieces has boxes of one block that clear nothing, so its own air has to open it
         return p != null && p.selfHollowing();
     }
 }

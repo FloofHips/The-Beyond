@@ -53,7 +53,6 @@ public abstract class StructureStartSanctionMixin {
             return;
         }
         if (own) SanctionedWrite.enter();
-        // marks structure placement so the feature guard lets this structure build in its own box
         if (beyondGen) FeatureGuard.enterStructure();
         boolean foreign = beyondGen && !own;
         ForeignStructureWrite.Scope displaced = null;
@@ -63,7 +62,7 @@ public abstract class StructureStartSanctionMixin {
         }
         try {
             original.call(level, structureManager, chunkGenerator, random, boundingBox, chunkPos);
-            // Inside the scope: outside it the feature guard vetoes the swap on every column the carve cleared.
+            // this runs before exitStructure(), since after it the feature guard would refuse the swap on carved columns
             if (foreign) the_beyond$coverGroundDirt(level, boundingBox, key);
         } finally {
             if (foreign) {
@@ -76,7 +75,7 @@ public abstract class StructureStartSanctionMixin {
         }
     }
 
-    /** Keyed per counter, so a first slice touching only terrain cannot hide whether the self-overwrite path fired. */
+    /** Each counter is logged once by itself, since the first chunk of a structure may raise only one of them. */
     private static void the_beyond$logCarveLedger() {
         ForeignStructureWrite.Scope scope = ForeignStructureWrite.currentScope();
         if (scope == null) return;
@@ -138,7 +137,6 @@ public abstract class StructureStartSanctionMixin {
         }
     }
 
-    /** True for landmarks moved onto a far-field layer top (aberrant_remains, arch, bonfire). */
     private static boolean the_beyond$isPancakeSeatedLandmark(ResourceLocation key) {
         if (key == null) return false;
         String p = key.getPath();

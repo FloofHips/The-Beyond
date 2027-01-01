@@ -88,7 +88,6 @@ public class TheBeyond {
                     PackSource.DEFAULT, Optional.empty());
             Pack.ResourcesSupplier supplier = new PathPackResources.PathResourcesSupplier(resourcePath);
 
-            // toggleable only with Isleweaver, otherwise required and hidden
             boolean convergencePresent = ModList.get().isLoaded("isleweaver");
             PackSelectionConfig selection =
                     new PackSelectionConfig(!convergencePresent, Pack.Position.TOP, false);
@@ -126,7 +125,6 @@ public class TheBeyond {
         }
     }
 
-    /** End City clears rock with template air the terrain veto blocks, so its volume is carved instead. */
     private static void hostVanillaEndStructures() {
         net.minecraft.resources.ResourceLocation endCity =
                 net.minecraft.resources.ResourceLocation.withDefaultNamespace("end_city");
@@ -134,6 +132,7 @@ public class TheBeyond {
                 com.thebeyond.api.worldgen.StructureIntegrationProfile
                         .builder(com.thebeyond.api.worldgen.StructureIntegrationProfile.Anchor.SEATED)
                         .rejectUnfit(false)
+                        // the air of a template cannot clear island terrain, so the whole volume of the city is carved instead
                         .carve(true)
                         .connectDetached(true)
                         .basePedestal(true)
@@ -152,7 +151,6 @@ public class TheBeyond {
             com.thebeyond.compat.sable.BeyondSableCompat.register();
         }
 
-        // Lets addons register compat modules now that common-setup is done.
         net.neoforged.fml.ModLoader.postEvent(new com.thebeyond.api.event.BeyondCommonSetupEvent());
     }
 }

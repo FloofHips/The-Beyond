@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Maps a foreign structure to its integration profile: explicit registrations first, then the automatic policy. */
+/** Explicit registrations decide how a foreign structure is integrated, and the automatic policy covers the rest. */
 @ApiStatus.Experimental
 public final class BeyondForeignStructureProfiles {
 
@@ -17,12 +17,11 @@ public final class BeyondForeignStructureProfiles {
 
     private static final Set<ResourceLocation> AUTO_REANCHORED = ConcurrentHashMap.newKeySet();
 
-    /** Foreign structures another addon's own compat handles, so the automatic policy skips them. */
     private static final Set<ResourceLocation> SUPPRESS_AUTO = ConcurrentHashMap.newKeySet();
 
     private static final Set<ResourceLocation> SUPPRESS_DIRT_COVER = ConcurrentHashMap.newKeySet();
 
-    /** Crashed ships: the carver clears only the interior (carveOnly), with no foundation or base beard. */
+    // a crashed ship gets only its inside cleared, with no ground built under it
     private static final Set<ResourceLocation> EMBEDDED = ConcurrentHashMap.newKeySet();
     private static final Set<ResourceLocation> BASE_PEDESTAL = ConcurrentHashMap.newKeySet();
 
@@ -34,7 +33,6 @@ public final class BeyondForeignStructureProfiles {
 
     private static volatile boolean warming;
 
-    /** Real void floaters opt in with an explicit FLOATING registration, they are never auto-classified. */
     private static final StructureIntegrationProfile AUTO_SEATED =
             StructureIntegrationProfile.builder(StructureIntegrationProfile.Anchor.SEATED).coverGroundDirt(true).build();
 
@@ -103,12 +101,10 @@ public final class BeyondForeignStructureProfiles {
         return structureId != null && LAYER_DISTRIBUTED.contains(structureId + "@" + startChunkLong);
     }
 
-    /** Always gets the organic dt3 skirt clearing, regardless of {@link #isLayerDistributed}. */
     public static boolean isAutoSeatedProjected(@Nullable ResourceLocation structureId) {
         return structureId != null && AUTO_PROJECTED.contains(structureId);
     }
 
-    /** Call on server stop to prevent cross-world leakage. */
     public static void clearLayerDistributed() {
         LAYER_DISTRIBUTED.clear();
         SESSION_STARTS.clear();
@@ -126,7 +122,7 @@ public final class BeyondForeignStructureProfiles {
         return structureId != null && SUPPRESS_DIRT_COVER.contains(structureId);
     }
 
-    /** A hull the island is meant to close on. Its own volume is still cleared, nothing around it is. */
+    // the island closes on these structures, so only their own volume is cleared and nothing around it
     private static final Set<ResourceLocation> HUG_TERRAIN = ConcurrentHashMap.newKeySet();
 
     public static void markHugTerrain(@Nullable ResourceLocation structureId) {
@@ -145,8 +141,8 @@ public final class BeyondForeignStructureProfiles {
         return structureId != null && EMBEDDED.contains(structureId);
     }
 
-    /** A marker, not a profile field: register() would switch off the auto-host path that gives the structure its carve class. */
     public static void markBasePedestal(@Nullable ResourceLocation structureId) {
+        // register() would switch off the automatic hosting that gives the structure its carve, so this is only a mark
         if (structureId != null) BASE_PEDESTAL.add(structureId);
     }
 
@@ -167,7 +163,6 @@ public final class BeyondForeignStructureProfiles {
         return isBasePedestal(structureId, registry, structure);
     }
 
-    /** Explicit registration first, then the automatic re-anchor or projection, anything else is null. */
     @Nullable
     public static StructureIntegrationProfile resolve(@Nullable Structure structure, @Nullable ResourceLocation id) {
         if (id == null) return null;
@@ -179,7 +174,6 @@ public final class BeyondForeignStructureProfiles {
         if (AUTO_REANCHORED.contains(id)) return AUTO_SEATED;
         if (AUTO_PROJECTED.contains(id)) return AUTO_SEATED_PROJECTED;
         if (AUTO_FLOATERS.contains(id)) return AUTO_FLOAT_CARVED;
-        // No structure-shape heuristic here: it could only ever mis-host a self-integrating ruin.
         return null;
     }
 

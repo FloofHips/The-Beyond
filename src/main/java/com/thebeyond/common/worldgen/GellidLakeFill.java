@@ -70,11 +70,10 @@ import java.util.stream.Stream;
 @EventBusSubscriber(modid = TheBeyond.MODID)
 public final class GellidLakeFill {
     private static final byte FILL = 0, UNDO = 1, DUG = 2;
-    // Fewer fluid blocks outside the clearance than the smallest lake holds read as a notch by the wall.
     private static final int MIN_FLUID_LEFT = 20;
     private static final int CHUNKS_PER_TICK = 4;
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
-    // The farthest a tagged feature reaches from its spot: a patch's spread plus the block under its try.
+    // The farthest a tagged feature reaches from its spot, a patch's spread plus the block under its try.
     private static final int REACH = 6;
     private static final TagKey<PlacedFeature> LAKE_DECORATION = TagKey.create(Registries.PLACED_FEATURE,
             ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "gellid_lake_decoration"));
@@ -83,7 +82,6 @@ public final class GellidLakeFill {
 
     private GellidLakeFill() {}
 
-    /** Fluid the veto kept out, a write near a piece to take back, or dug air over held fluid. */
     private record Cell(long pos, byte kind, BlockState expect, @Nullable BlockState put) {}
 
     public static final class Lake {
@@ -106,6 +104,7 @@ public final class GellidLakeFill {
                     }
                 }
             }
+            // a lake left with less fluid than the smallest one holds is only a notch by the structure, so all of it goes back
             this.notch = near > 0 && fluid - near < MIN_FLUID_LEFT;
         }
 
@@ -122,7 +121,6 @@ public final class GellidLakeFill {
         }
     }
 
-    /** A chunk's held lake cells, in write order since undoing runs newest first. */
     public static final class Held implements INBTSerializable<CompoundTag> {
         private final List<Cell> cells = new ArrayList<>();
 
@@ -239,7 +237,6 @@ public final class GellidLakeFill {
         }
     }
 
-    /** Settles a complete chunk's held cells, false when it holds none. */
     public static boolean settleChunk(ServerLevel level, int cx, int cz) {
         LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
         Held held = chunk == null ? null : chunk.getExistingDataOrNull(BeyondAttachments.HELD_LAKE);
@@ -271,7 +268,6 @@ public final class GellidLakeFill {
         BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
         List<BoundingBox> pieces = pieceBoxes(level, cx, cz);
         int undone = 0, changed = 0, spill = 0, cleared = 0;
-        // Newest first, so a cell two lakes wrote goes back to what the first one found.
         for (int i = cells.size() - 1; i >= 0; i--) {
             Cell c = cells.get(i);
             if (c.kind != UNDO) continue;
@@ -331,19 +327,17 @@ public final class GellidLakeFill {
             loose.enqueue(BlockPos.asLong(BlockPos.getX(e.getLongKey()), e.getIntValue() + 1, BlockPos.getZ(e.getLongKey())));
         }
         int dropped = dropUnsupported(level, loose, pieces);
-        int grown = decoration == null ? 0 : decoration.place(level, fill.keySet());
+        int grown = decoration == null ? 0 : decoration.place(level, fill.keySet(), pieces);
         if (FeatureGuard.debugLogs) {
             TheBeyond.LOGGER.debug("[LakeFill] chunk [{},{}] filled {} undone {} changed {} spill {} cleared {} dropped {} grown {}",
                     cx, cz, fill.size(), undone, changed, spill, cleared, dropped, grown);
         }
     }
 
-    /** Solid, dry ground a feature may replace, as a lake takes for its floor. */
     private static boolean ground(BlockState s) {
         return s.isSolid() && s.getFluidState().isEmpty() && !s.is(BlockTags.FEATURES_CANNOT_REPLACE);
     }
 
-    /** True when fluid beside this cell would run out into it. */
     private static boolean open(ServerLevel level, Long2ObjectMap<BlockState> fill, BlockPos.MutableBlockPos mp,
             int x, int y, int z) {
         if (fill.containsKey(BlockPos.asLong(x, y, z))) return false;
@@ -483,7 +477,7 @@ public final class GellidLakeFill {
             return d;
         }
 
-        int place(ServerLevel level, LongSet refilled) {
+        int place(ServerLevel level, LongSet refilled, List<BoundingBox> pieces) {
             ChunkGenerator generator = level.getChunkSource().getGenerator();
             int grown = 0;
             for (int f = 0; f < features.size(); f++) {
@@ -507,10 +501,10 @@ public final class GellidLakeFill {
                         if (at == null) continue;
                         boolean already = wasOk != null && l < wasOk.length && wasOk[l];
                         for (int k = 0; k < picks; k++) {
-                            if (!already) {
+                            if (configured.config() instanceof RandomPatchConfiguration patch) {
+                                grown += patch(level, generator, random, at, patch, already ? refilled : null, pieces);
+                            } else if (!already && !built(level, pieces, at)) {
                                 if (configured.place(level, generator, random, at)) grown++;
-                            } else if (configured.config() instanceof RandomPatchConfiguration patch) {
-                                grown += patchOnFill(level, generator, random, at, patch, refilled);
                             }
                         }
                     }
@@ -523,14 +517,13 @@ public final class GellidLakeFill {
             return draws(count, RandomSource.create(spotSeed(f, x, z, l) ^ 0x5DEECE66DL));
         }
 
-        /** The layer count draws its columns one at a time out of 256, so a spot is drawn this many times. */
         private static int draws(CountOnEveryLayerPlacementAccessor count, RandomSource random) {
             int picks = 0;
+            // the layer count draws its columns one at a time out of 256, so a spot is drawn this many times
             for (int i = count.the_beyond$count().sample(random); i > 0; i--) if (random.nextInt(256) == 0) picks++;
             return picks;
         }
 
-        /** Tops of solid blocks under open cells inside the window, as the Beyond's layer count finds them. */
         private int[] surfaces(ServerLevel level, int x, int z) {
             BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos(x, yHi + 1, z);
             int[] out = new int[8];
@@ -538,6 +531,7 @@ public final class GellidLakeFill {
             boolean above = solid(level.getBlockState(mp));
             for (int y = yHi; y >= yLo; y--) {
                 boolean s = solid(level.getBlockState(mp.setY(y)));
+                // the layer count finds its spots by this same test, so the two have to stay alike
                 if (!above && s) {
                     if (n == out.length) out = java.util.Arrays.copyOf(out, n * 2);
                     out[n++] = y + 1;
@@ -555,9 +549,9 @@ public final class GellidLakeFill {
             return seed ^ (feature + 1) * 0xC2B2AE3D27D4EB4FL ^ BlockPos.asLong(x, layer, z) * 0x165667B19E3779F9L;
         }
 
-        /** Where the feature's modifiers after the layer count put this spot, or null, the same draws in either pass. */
         @Nullable
         private static BlockPos filtered(PlacedFeature feature, PlacementContext ctx, long seed, BlockPos pos) {
+            // the random comes from the spot's own seed, so that both passes draw the same
             RandomSource random = RandomSource.create(seed);
             Stream<BlockPos> stream = Stream.of(pos);
             List<PlacementModifier> mods = feature.placement();
@@ -568,16 +562,20 @@ public final class GellidLakeFill {
             return stream.findFirst().map(BlockPos::immutable).orElse(null);
         }
 
-        /** A patch's tries that land on the refilled fluid, the only ones the dry lake made fail. */
-        private static int patchOnFill(ServerLevel level, ChunkGenerator generator, RandomSource random, BlockPos origin,
-                RandomPatchConfiguration patch, LongSet refilled) {
+        private static boolean built(ServerLevel level, List<BoundingBox> pieces, BlockPos pos) {
+            return inside(pieces, pos.asLong()) && !level.getBlockState(pos).isAir();
+        }
+
+        private static int patch(ServerLevel level, ChunkGenerator generator, RandomSource random, BlockPos origin,
+                RandomPatchConfiguration patch, @Nullable LongSet refilled, List<BoundingBox> pieces) {
             int xz = patch.xzSpread() + 1, y = patch.ySpread() + 1, grown = 0;
             BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
             for (int t = 0; t < patch.tries(); t++) {
                 mp.setWithOffset(origin, random.nextInt(xz) - random.nextInt(xz), random.nextInt(y) - random.nextInt(y),
                         random.nextInt(xz) - random.nextInt(xz));
-                if (refilled.contains(BlockPos.asLong(mp.getX(), mp.getY() - 1, mp.getZ()))
-                        && patch.feature().value().place(level, generator, random, mp)) grown++;
+                // where the patch already ran over the dry lake, only its tries on the refilled fluid are left
+                if (refilled != null && !refilled.contains(BlockPos.asLong(mp.getX(), mp.getY() - 1, mp.getZ()))) continue;
+                if (!built(level, pieces, mp) && patch.feature().value().place(level, generator, random, mp)) grown++;
             }
             return grown;
         }

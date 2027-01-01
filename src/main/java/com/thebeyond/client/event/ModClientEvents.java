@@ -77,6 +77,7 @@ import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtension
 import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import net.neoforged.neoforge.common.util.TriState;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4fStack;
@@ -120,6 +121,13 @@ public class ModClientEvents {
     }
 
     @SubscribeEvent
+    public static void onTagsUpdated(TagsUpdatedEvent event) {
+        if (event.getUpdateCause() == TagsUpdatedEvent.UpdateCause.CLIENT_PACKET_RECEIVED) {
+            ProjectorRenderer.clearModelCache();
+        }
+    }
+
+    @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event){
         EntityRenderers.register(BeyondEntityTypes.ENDERGLOP.get(), EnderglopRenderer::new);
         EntityRenderers.register(BeyondEntityTypes.ENADRAKE.get(), EnadrakeRenderer::new);
@@ -143,7 +151,6 @@ public class ModClientEvents {
 
         ItemBlockRenderTypes.setRenderLayer(BeyondFluids.GELLID_VOID.get(), RenderType.cutoutMipped());
         ItemBlockRenderTypes.setRenderLayer(BeyondFluids.GELLID_VOID_FLOWING.get(), RenderType.cutoutMipped());
-        // Cutout, not solid: the flame texture has alpha=0 pixels.
         ItemBlockRenderTypes.setRenderLayer(BeyondBlocks.VOID_FLAME.get(), RenderType.cutout());
 
         BlockEntityRenderers.register(BeyondBlockEntities.BONFIRE.get(), BonfireRenderer::new);
@@ -153,7 +160,6 @@ public class ModClientEvents {
         if (ModList.get().isLoaded("sable")) {
             BeyondSableClientCompat.registerRenderers();
         }
-        // under Sodium's single render manager the off-loop renderLevel draws no terrain, so a spare context swaps in
         if (ModList.get().isLoaded("sodium")) {
             SodiumSecondaryView.install();
         }
@@ -347,7 +353,7 @@ public class ModClientEvents {
     public static void dimensionSpecialEffects(RegisterDimensionSpecialEffectsEvent event){
         EndSpecialEffects effects = new EndSpecialEffects();
         event.register(ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "the_end"), effects);
-        // also under the vanilla key, since a mod may repoint the End to minecraft:the_end, and LOW priority writes last
+        // another mod may point the End back to the vanilla sky, so ours takes that name too. LOW lets it replace theirs
         event.register(ResourceLocation.withDefaultNamespace("the_end"), effects);
     }
 
@@ -380,7 +386,7 @@ public class ModClientEvents {
         }
     }
 
-    /** The deafening potion applies its effects on break, so its tooltip line is replaced by the real payload. */
+    /** The deafening potion has no effects of its own since it works by breaking, so its tooltip would say No Effects. */
     @SubscribeEvent
     public static void onItemTooltip(net.neoforged.neoforge.event.entity.player.ItemTooltipEvent event) {
         ItemStack stack = event.getItemStack();
@@ -535,7 +541,6 @@ public class ModClientEvents {
         DistantHorizonsCompat.followDimension(Minecraft.getInstance().level);
     }
 
-    /** Clear the aim when the camera leaves the player's hands, else the viewfinder sticks on. */
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         if (!CameraAim.isAiming()) {
@@ -573,7 +578,6 @@ public class ModClientEvents {
                 || player.getOffhandItem().getItem() instanceof PrismographBlockItem);
     }
 
-    /** While aiming, hide every HUD layer but the viewfinder so the framing matches the (HUD-less) photo. */
     @SubscribeEvent
     public static void onCameraHudHide(RenderGuiLayerEvent.Pre event) {
         if (aimingWithCamera() && !event.getName().equals(CAMERA_VIEWFINDER_LAYER)) {
@@ -581,7 +585,6 @@ public class ModClientEvents {
         }
     }
 
-    /** Hides the first-person hand while aiming, the photo's centre crop already leaves it out. */
     @SubscribeEvent
     public static void onCameraHideHand(RenderHandEvent event) {
         if (aimingWithCamera()) {
@@ -602,7 +605,6 @@ public class ModClientEvents {
         }
     }
 
-    /** While aiming, clicks never reach blocks or entities: the left one does nothing and the right one only shoots. */
     @SubscribeEvent
     public static void onCameraClick(InputEvent.InteractionKeyMappingTriggered event) {
         if (!aimingWithCamera()) return;
@@ -636,7 +638,6 @@ public class ModClientEvents {
         }
     }
 
-    /** LOWEST so the recorded and the forced FOV are the final ones, after every other mod's change. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onCameraFov(ViewportEvent.ComputeFov event) {
         if (!event.usedConfiguredFov()) return;
@@ -644,7 +645,7 @@ public class ModClientEvents {
             CameraAim.View shot = CameraAim.shot();
             if (shot != null) event.setFOV(shot.fov());
         } else if (!BlockCameraCapture.isCapturing() && aimingWithCamera()) {
-            // Entity rotation, not the camera's, so other mods' angle tweaks are not applied twice in the photo.
+            // the angles come from the entity, since what other mods add to the camera would count twice in the photo
             Entity eye = event.getCamera().getEntity();
             float pt = (float) event.getPartialTick();
             CameraAim.recordView(event.getFOV(), eye.getViewYRot(pt), eye.getViewXRot(pt));
@@ -661,10 +662,10 @@ public class ModClientEvents {
         ProjectorDepthMap.clear();
     }
 
-    // a dimension change drops the old client level without setRemoved on its block entities, so they would stay listed
     @SubscribeEvent
     public static void onClientLevelUnload(LevelEvent.Unload event) {
         if (!event.getLevel().isClientSide()) return;
+        // a dimension change drops the old client level without telling its block entities and rifts, so they would stay listed
         MirrorBlockEntity.LOADED.removeIf(be -> be.getLevel() == event.getLevel());
         ProjectorBlockEntity.LOADED.removeIf(be -> be.getLevel() == event.getLevel());
     }
@@ -679,7 +680,6 @@ public class ModClientEvents {
 
     private static final int FRAME_PHOTO_SIZE = 16;
 
-    /** Draw a framed snapshot as the photo. Cancelling skips only the FIXED render, so hand/GUI/ground stay vanilla. */
     @SubscribeEvent
     public static void onRenderItemInFrame(RenderItemInFrameEvent event) {
         ItemStack stack = event.getItemStack();
@@ -717,7 +717,6 @@ public class ModClientEvents {
                 .setNormal(pose, 0F, 0F, 1F);
     }
 
-    /** Runs the camera's offscreen render between frames, inside renderLevel it corrupts the player's frame. */
     @SubscribeEvent
     public static void onRenderFramePre(RenderFrameEvent.Pre event) {
         BlockCameraCapture.runQueued();
@@ -742,7 +741,6 @@ public class ModClientEvents {
 
     @SubscribeEvent
     public static void onMirrorDraw(RenderLevelStageEvent event) {
-        // After translucent terrain (the pearl block) so the distance fade blends over it.
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             return;
         }
@@ -755,7 +753,6 @@ public class ModClientEvents {
                 event.getPartialTick().getGameTimeDeltaPartialTick(true));
     }
 
-    // depth map at AFTER_SOLID_BLOCKS, where binding the capture FBO is pack-safe, and the decal paints at AFTER_LEVEL
     @SubscribeEvent
     public static void onProjectorDepthCapture(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
@@ -776,7 +773,6 @@ public class ModClientEvents {
         if (ProjectorBlockEntity.LOADED.isEmpty() || !ProjectorRenderer.deferredAvailable()) {
             return;
         }
-        // Entity dispatch deferred to this post-world window: mid-frame it collides with Iris whenever Iris is merely loaded.
         ProjectorDepthMap.captureEntitiesPostFinal(
                 event.getPartialTick().getGameTimeDeltaPartialTick(true));
         ProjectorDeferredDecal.draw(
@@ -862,7 +858,6 @@ public class ModClientEvents {
         PoseStack poseStack = event.getPoseStack();
         MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
 
-        // sky cracks are drawn in the world pass only under a shaderpack, vanilla uses renderSky
         poseStack.pushPose();
         EndSpecialEffects.renderCracksWorld(poseStack, bufferSource);
         bufferSource.endBatch();

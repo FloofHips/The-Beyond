@@ -98,12 +98,11 @@ public final class CameraGuiBits {
             mc.getTextureManager().register(loc, new DynamicTexture(out));
             ghostTex = loc;
         } catch (Exception e) {
-            ghostFailed = true; // latch: don't retry the read every frame
+            ghostFailed = true;
         }
         return ghostTex;
     }
 
-    // 4-neighbour, not 8: 8-way fattens corners.
     private static boolean touchesShape(boolean[] shape, int w, int h, int x, int y) {
         return isShape(shape, w, h, x - 1, y) || isShape(shape, w, h, x + 1, y)
                 || isShape(shape, w, h, x, y - 1) || isShape(shape, w, h, x, y + 1);

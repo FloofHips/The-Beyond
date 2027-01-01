@@ -159,7 +159,7 @@ public class VoronoiNoise {
         for (int zCur = zInt - 2; zCur <= zInt + 2; zCur++) {
             for (int xCur = xInt - 2; xCur <= xInt + 2; xCur++) {
                 long cellSeed = (long)xCur * 1619L + (long)zCur * 6971L + this.seed;
-                // Random(cellSeed).nextLong() inlined, same output with no allocation
+                // Random(cellSeed).nextLong() is written out, since calling it would allocate an object for each cell
                 long s = (cellSeed ^ 0x5DEECE66DL) & 0xFFFFFFFFFFFFL;
                 s = (s * 0x5DEECE66DL + 0xBL) & 0xFFFFFFFFFFFFL;
                 int h = (int)(s >>> 16);
@@ -233,7 +233,7 @@ public class VoronoiNoise {
 
     private static final ThreadLocal<NearCell> NEAR_CELL = ThreadLocal.withInitial(NearCell::new);
 
-    /** getCell(x, y, z, frequency).cellId(), reusing this thread's last answer while no other candidate can be nearer. */
+    /** This thread's last answer is reused while no other candidate can be nearer, since a search can read 125 cells. */
     public long cellId3D(double x, double y, double z, double frequency) {
         x *= frequency;
         y *= frequency;
@@ -250,7 +250,7 @@ public class VoronoiNoise {
             }
         }
         Nearest n = this.nearest(x, y, z, true);
-        // same 125 candidates, so the answer holds while the point moves less than half the gap to the runner-up
+        // within one lattice cell the candidates stay the same, so the answer holds for half the gap to the runner-up
         double reach = (Math.sqrt(n.secondDist()) - Math.sqrt(n.dist())) * 0.5 - 1.0e-6;
         near.owner = this;
         near.frequency = frequency;
@@ -308,7 +308,7 @@ public class VoronoiNoise {
                             + (long)zCur * 6971L
                             + this.seed;
 
-                    // two Random(cellSeed).nextLong() inlined, same output with no allocation
+                    // two nextLong() of one Random(cellSeed) are written out, or each cell would allocate an object
                     long s = (cellSeed ^ 0x5DEECE66DL) & 0xFFFFFFFFFFFFL;
                     s = (s * 0x5DEECE66DL + 0xBL) & 0xFFFFFFFFFFFFL;
                     int h1 = (int)(s >>> 16);
@@ -331,7 +331,7 @@ public class VoronoiNoise {
 
                     double dist = xDist * xDist + yDist * yDist + zDist * zDist;
 
-                    // ties go to the cell the plain z,y,x loop meets first
+                    // on a tie the lowest z, y, x index wins, so that the order of the search never matters
                     int idx = ((dz + 2) * 5 + (dy + 2)) * 5 + (dx + 2);
                     if (dist < minDist || (dist == minDist && idx < bestIdx)) {
                         secondDist = minDist;

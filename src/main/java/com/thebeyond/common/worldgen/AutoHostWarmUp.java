@@ -23,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Classifies every foreign type at start-up: the host keeps classes in memory only, and a restart would lose their carve. */
+/** Every foreign type is classified at start-up, since the classes live in memory only and a restart would lose their carve. */
 public final class AutoHostWarmUp {
 
     enum Kind { NONE, PROJECTED, FLOATER, REANCHORED, GENERIC }
@@ -89,13 +89,13 @@ public final class AutoHostWarmUp {
         return Kind.GENERIC;
     }
 
-    /** Recomputes the layer mark a start from an earlier session lost: a far-field class A start was always seated on a layer. */
     public static boolean layerDistributed(@Nullable ResourceLocation key, StructureStart start, Set<Holder<Biome>> endBiomes) {
         long cp = start.getChunkPos().toLong();
         if (BeyondForeignStructureProfiles.isLayerDistributed(key, cp)) return true;
         if (key == null || BeyondForeignStructureProfiles.isSessionStart(key, cp)) return false;
         ChunkPos c = start.getChunkPos();
         boolean far = (double) c.getMinBlockX() * c.getMinBlockX() + (double) c.getMinBlockZ() * c.getMinBlockZ() >= 650.0 * 650.0;
+        // a restart loses the mark of a start that sits on a layer, so it is worked out again here
         if (!far || !seatsOnLayer(start.getStructure(), key, endBiomes)) return false;
         if (BeyondGenDiagnostics.TRACE && BeyondGenDiagnostics.loggedRestartLayer.size() < 2000 && BeyondGenDiagnostics.loggedRestartLayer.add(key + "@" + cp)) {
             com.thebeyond.TheBeyond.LOGGER.debug("[Beyond] restart layer {} start@[{},{}]: seated on a layer in an earlier session", key, c.x, c.z);
@@ -118,9 +118,9 @@ public final class AutoHostWarmUp {
         return false;
     }
 
-    /** ForeignGroundSeatMixin hooks Structure's own placement, which a subclass that overrides it never reaches. */
     private static boolean overridesPlacement(Structure s) {
         try {
+            // ForeignGroundSeatMixin hooks Structure's own placement, and a subclass that overrides it never gets there
             return s.getClass().getMethod("findValidGenerationPoint", Structure.GenerationContext.class).getDeclaringClass() != Structure.class;
         } catch (Throwable t) {
             return true;

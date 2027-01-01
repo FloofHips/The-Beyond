@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Fires while Isleweaver merges the End surface rules, contributions land before the foreign settings' terminators. */
 @ApiStatus.Experimental
 public class BeyondSurfaceRuleContributionEvent extends Event {
     private final MinecraftServer server;
@@ -31,7 +30,6 @@ public class BeyondSurfaceRuleContributionEvent extends Event {
     public RegistryAccess getRegistryAccess() { return registryAccess; }
     public BiomeSource getEndBiomeSource() { return endBiomeSource; }
 
-    /** Adds a rule to the merge, a biome-specific one must come wrapped in its own isBiome condition. */
     public void contribute(SurfaceRules.RuleSource rule) {
         contributions.add(rule);
     }

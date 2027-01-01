@@ -40,8 +40,8 @@ public final class BeyondStructureArbiter {
                     () -> the_beyond$boxes(start.getPieces()));
         }
 
-        /** Keeps the boxes of the birth, since building a start can move them. */
         static Contender frozen(StructureStart start) {
+            // building the start can move these boxes, so each one is copied
             return of(start.getStructure(), start.getChunkPos(), start.getPieces().stream()
                     .map(StructurePiece::getBoundingBox).map(b -> b.moved(0, 0, 0)).toList());
         }
@@ -56,8 +56,8 @@ public final class BeyondStructureArbiter {
         return pieces.stream().map(StructurePiece::getBoundingBox).toList();
     }
 
-    /** Vanilla's structures carry the progression, so they never yield. Ours yield like anyone else's. */
     private static boolean the_beyond$immune(ResourceLocation key) {
+        // vanilla's structures carry the progression, so they never yield
         return key == null || "minecraft".equals(key.getNamespace());
     }
 
@@ -72,7 +72,6 @@ public final class BeyondStructureArbiter {
         return selfKey.compareTo(rivalKey) > 0;
     }
 
-    /** Needs two blocks of overlap on every axis, so touching faces do not count. */
     private static boolean the_beyond$piecesCross(Contender a, Contender b) {
         List<BoundingBox> rivals = b.pieces().get();
         for (BoundingBox ba : a.pieces().get()) {
@@ -88,7 +87,7 @@ public final class BeyondStructureArbiter {
     }
 
     private static boolean the_beyond$beats(Contender rival, Contender self, Registry<Structure> structures) {
-        if (rival.structure() == self.structure()) return false;   // same structure: its own spacing owns it
+        if (rival.structure() == self.structure()) return false;   // two of the same structure are kept apart by its own spacing
         if (!self.box().intersects(rival.box())) return false;
         ResourceLocation selfKey = structures.getKey(self.structure());
         ResourceLocation rivalKey = structures.getKey(rival.structure());
@@ -109,7 +108,6 @@ public final class BeyondStructureArbiter {
         return true;
     }
 
-    /** The foreseen start that takes this ground, unless a bigger one takes it from that start too. */
     @org.jetbrains.annotations.Nullable
     private static Contender the_beyond$foreseenRival(Contender self, BeyondEndChunkGenerator generator,
             Registry<Structure> structures) {
@@ -118,6 +116,7 @@ public final class BeyondStructureArbiter {
         for (int x = SectionPos.blockToSectionCoord(self.box().minX()) - SIGHT; x <= maxX; x++) {
             for (int z = SectionPos.blockToSectionCoord(self.box().minZ()) - SIGHT; z <= maxZ; z++) {
                 for (Contender rival : generator.the_beyond$foresee(new ChunkPos(x, z))) {
+                    // a rival that will lose its own ground to a bigger one does not count
                     if (the_beyond$beats(rival, self, structures)
                             && the_beyond$foreseenRival(rival, generator, structures) == null) return rival;
                 }
@@ -126,7 +125,6 @@ public final class BeyondStructureArbiter {
         return null;
     }
 
-    /** The foreseen start a layout would lose to, so a seat can try another layout first. */
     @org.jetbrains.annotations.Nullable
     public static ResourceLocation wouldYieldTo(Structure structure, @org.jetbrains.annotations.Nullable ResourceLocation key,
             List<StructurePiece> pieces, BeyondEndChunkGenerator generator, Registry<Structure> structures) {
@@ -135,7 +133,6 @@ public final class BeyondStructureArbiter {
         return rival == null ? null : structures.getKey(rival.structure());
     }
 
-    /** Judges the starts of one chunk, strongest first, before another chunk can read them. */
     public static void arbitrateBirth(ChunkAccess chunk, BeyondEndChunkGenerator generator, Registry<Structure> structures) {
         List<StructureStart> born = new ArrayList<>(chunk.getAllStarts().values());
         born.removeIf(st -> st == null || !st.isValid());
@@ -151,8 +148,8 @@ public final class BeyondStructureArbiter {
         }
     }
 
-    /** Whether the rival is in sight of every chunk the start is built or carved in, so that all of them agree. */
     private static boolean the_beyond$seenByAll(Contender self, ChunkPos rival) {
+        // every chunk that builds or carves the start has to see this rival, or they would not agree
         int r = BeyondStructureCarver.CARVE_SCAN_REACH;
         int minX = Math.min(self.chunk().x, SectionPos.blockToSectionCoord(self.box().minX() - r));
         int maxX = Math.max(self.chunk().x, SectionPos.blockToSectionCoord(self.box().maxX() + r));
@@ -161,7 +158,7 @@ public final class BeyondStructureArbiter {
         return rival.x >= maxX - SIGHT && rival.x <= minX + SIGHT && rival.z >= maxZ - SIGHT && rival.z <= minZ + SIGHT;
     }
 
-    /** Judges by the chunks in sight alone, the fallen included, so neither order nor a restart changes a verdict. */
+    /** A start is judged against the rivals in sight, dropped ones included, so neither order nor a restart changes a verdict. */
     public static void arbitrate(WorldGenLevel level, ChunkAccess chunk, Collection<StructureStart> known) {
         Registry<Structure> structures = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
         ChunkPos pos = chunk.getPos();

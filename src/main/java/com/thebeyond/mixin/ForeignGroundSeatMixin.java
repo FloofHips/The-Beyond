@@ -37,7 +37,7 @@ public abstract class ForeignGroundSeatMixin {
             CallbackInfoReturnable<Optional<Structure.GenerationStub>> cir) {
         Structure self = (Structure) (Object) this;
         if (self instanceof JigsawStructure || self instanceof EndCityStructure) return;
-        // NONE is the author saying the terrain is not its business, so it keeps whatever height it chose.
+        // a structure with adaptation NONE takes no notice of the terrain, so it keeps the height it chose
         if (self.terrainAdaptation() == TerrainAdjustment.NONE) return;
         if (!BeyondTerrainState.isActive()) return;
         if (!(context.chunkGenerator() instanceof BeyondEndChunkGenerator beg)) return;
@@ -120,7 +120,7 @@ public abstract class ForeignGroundSeatMixin {
             BeyondEndChunkGenerator beg, Structure self, @org.jetbrains.annotations.Nullable ResourceLocation key,
             Structure.GenerationStub stub, boolean mayGiveUp) {
         StructurePiecesBuilder pieces = stub.getPiecesBuilder();
-        // Assembled once: a lazy stub would run its jigsaw again for every caller.
+        // the stub is assembled only once, since a lazy one would run its jigsaw again for every caller
         Structure.GenerationStub assembled = new Structure.GenerationStub(stub.position(), Either.right(pieces));
         if (pieces.isEmpty()) return assembled;
         if (ForeignFit.sinks(pieces.build().pieces(), context.structureTemplateManager())) {

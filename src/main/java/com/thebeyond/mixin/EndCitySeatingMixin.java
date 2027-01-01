@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** Re-seats End Cities on a real pancake top, since vanilla's four-corner minimum plants them on a low shelf. */
+/** End Cities are seated again on top of an island layer, since vanilla takes the lowest of four corners. */
 @Mixin(EndCityStructure.class)
 public abstract class EndCitySeatingMixin {
 
@@ -44,7 +44,6 @@ public abstract class EndCitySeatingMixin {
             int[] spot = the_beyond$bestSeat(beg, cp, context, self, Integer.MAX_VALUE);
             if (spot == null) return original.call(context);
 
-            // The shared picker buries the base course, but the End City must sit on the island.
             BlockPos pos = new BlockPos(spot[0], spot[1] + PancakeScan.LAYER_BURY_DEPTH, spot[2]);
             if (pos.getY() < 60) return Optional.empty();
 

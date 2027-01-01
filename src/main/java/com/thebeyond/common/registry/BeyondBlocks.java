@@ -277,13 +277,13 @@ public class BeyondBlocks {
 
     public static final DeferredBlock<Block> ZYMOTE = registerBlock("zymote",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.WARPED_STEM)
+                    .mapColor(MapColor.TERRACOTTA_LIGHT_BLUE)
                     .strength(0.3F, 0.0F)
                     .sound(SoundType.NYLIUM))
     );
     public static final DeferredBlock<Block> REACHING_ZYMOTE = registerBlock("reaching_zymote",
             () -> new FloorGrowthBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.WARPED_STEM)
+                    .mapColor(MapColor.TERRACOTTA_LIGHT_BLUE)
                     .replaceable()
                     .noCollission()
                     .instabreak()
@@ -293,7 +293,7 @@ public class BeyondBlocks {
     );
     public static final DeferredBlock<Block> CREEPING_ZYMOTE = registerBlock("creeping_zymote",
             () -> new GlowLichenBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.WARPED_STEM)
+                    .mapColor(MapColor.TERRACOTTA_LIGHT_BLUE)
                     .replaceable()
                     .noCollission()
                     .instabreak()
@@ -538,12 +538,12 @@ public class BeyondBlocks {
     //Chestral Hollows
     public static final DeferredBlock<Block> VILET = registerBlock("vilet",
             () -> new Block(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_PINK)
+                    .mapColor(MapColor.TERRACOTTA_MAGENTA)
                     .strength(0.3F, 0.0F)
                     .sound(SoundType.FUNGUS)));
     public static final DeferredBlock<Block> VILE_GROWTH = registerBlock("vile_growth",
             () -> new FloorGrowthBlock(BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.TERRACOTTA_PINK)
+                    .mapColor(MapColor.TERRACOTTA_MAGENTA)
                     .replaceable()
                     .noCollission()
                     .instabreak()

@@ -19,7 +19,6 @@ public final class BeyondDataMapTypes {
     private BeyondDataMapTypes() {
     }
 
-    /** Synced so the client, which resolves the texture, sees the mapping. */
     public static final DataMapType<Item, ProjectorTexture> PROJECTOR_TEXTURE =
             DataMapType.builder(
                             ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "projector_texture"),
@@ -28,7 +27,6 @@ public final class BeyondDataMapTypes {
                     .synced(ProjectorTexture.CODEC, false)
                     .build();
 
-    /** Per type, names that hide an entity from mirrors and photos, lists from several datapacks add up. */
     public static final DataMapType<EntityType<?>, List<String>> NO_IMAGE_NAMES =
             AdvancedDataMapType.builder(
                             ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "no_image_names"),

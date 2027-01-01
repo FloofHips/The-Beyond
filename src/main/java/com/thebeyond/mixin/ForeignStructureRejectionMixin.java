@@ -1,5 +1,6 @@
 package com.thebeyond.mixin;
 
+import com.thebeyond.api.worldgen.BeyondClearings;
 import com.thebeyond.api.worldgen.BeyondForeignStructureProfiles;
 import com.thebeyond.api.worldgen.BeyondTerrainState;
 import com.thebeyond.api.worldgen.StructureIntegrationProfile;
@@ -19,11 +20,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Optional;
 
-/** Rejects a foreign structure in the far field when its footprint cannot host it, instead of faking terrain. */
+/** Foreign structures are rejected near the centre, and farther out when they do not fit, unless their profile allows it. */
 @Mixin(Structure.class)
 public abstract class ForeignStructureRejectionMixin {
 
-    /** Squared far-field threshold, a property of the layered terrain, not of one structure. */
     private static final double FAR_FIELD_SQ = 650.0 * 650.0;
 
     @Inject(method = "findValidGenerationPoint", at = @At("RETURN"), cancellable = true)
@@ -36,13 +36,20 @@ public abstract class ForeignStructureRejectionMixin {
             if (!BeyondTerrainState.isActive()) return;
             if (!(context.chunkGenerator() instanceof BeyondEndChunkGenerator beg)) return;
 
+            BlockPos pos = result.get().position();
+            // the auroracite floor under a clearing keeps its own structures
+            if (pos.getY() >= BeyondTerrainState.getDimMinY() + 10
+                    && BeyondClearings.isClear(pos.getX(), pos.getY(), pos.getZ())) {
+                cir.setReturnValue(Optional.empty());
+                return;
+            }
+
             var registry = context.registryAccess().registryOrThrow(Registries.STRUCTURE);
             ResourceLocation key = registry.getKey((Structure) (Object) this);
             if (key == null) return;
             String ns = key.getNamespace();
-            if ("the_beyond".equals(ns) || "minecraft".equals(ns)) return;  // those own their own placement
+            if ("the_beyond".equals(ns) || "minecraft".equals(ns)) return;
 
-            BlockPos pos = result.get().position();
             double d2 = (double) pos.getX() * pos.getX() + (double) pos.getZ() * pos.getZ();
             // Inside the far-field edge there's no valid pancake terrain, so no foreign structure belongs there.
             if (d2 < FAR_FIELD_SQ) {
@@ -76,7 +83,6 @@ public abstract class ForeignStructureRejectionMixin {
             };
             BeyondGenDiagnostics.countDecision(key.toString(), "R", (reject ? "REJECT_" : "ACCEPT_") + profile.anchor(),
                     context.chunkPos().toLong());
-            // One-shot logs so an in-game run confirms the mixin is deciding, without per-call spam.
             if (reject) {
                 if (!com.thebeyond.common.worldgen.BeyondGenDiagnostics.loggedReject) {
                     com.thebeyond.common.worldgen.BeyondGenDiagnostics.loggedReject = true;
@@ -90,7 +96,7 @@ public abstract class ForeignStructureRejectionMixin {
                         "[Beyond] foreign structure accepted (fits): {} at {} anchor={}", key, pos, profile.anchor());
             }
         } catch (Throwable t) {
-            // Never break worldgen: leave vanilla's result untouched, but log once so a silent fail-open is visible.
+            // A failure here must not break worldgen, so vanilla's result stays and one line goes to the log.
             if (!com.thebeyond.common.worldgen.BeyondGenDiagnostics.loggedError) {
                 com.thebeyond.common.worldgen.BeyondGenDiagnostics.loggedError = true;
                 com.thebeyond.TheBeyond.LOGGER.warn(
@@ -99,12 +105,12 @@ public abstract class ForeignStructureRejectionMixin {
         }
     }
 
-    /** Built once and handed on, so the pieces tested are the pieces placed. */
     @org.jetbrains.annotations.Nullable
     private static StructurePiecesBuilder the_beyond$assemble(Structure.GenerationStub stub,
             CallbackInfoReturnable<Optional<Structure.GenerationStub>> cir) {
         try {
             StructurePiecesBuilder pieces = stub.getPiecesBuilder();
+            // the same pieces are handed on, so that the ones tested are the ones placed
             cir.setReturnValue(Optional.of(new Structure.GenerationStub(stub.position(), Either.right(pieces))));
             return pieces;
         } catch (Throwable t) {

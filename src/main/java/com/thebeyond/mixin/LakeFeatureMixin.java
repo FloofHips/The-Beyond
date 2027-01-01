@@ -7,6 +7,7 @@ import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.thebeyond.api.worldgen.FeatureGuard;
 import com.thebeyond.common.registry.BeyondBlocks;
+import com.thebeyond.common.worldgen.FloaterStones;
 import com.thebeyond.common.worldgen.GellidLakeFill;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.WorldGenLevel;
@@ -45,7 +46,7 @@ public abstract class LakeFeatureMixin {
     private boolean the_beyond$recordGellidLake(WorldGenLevel level, BlockPos pos, BlockState state, int flags,
             Operation<Boolean> original, @Share("lake") LocalRef<GellidLakeFill.Lake> lake) {
         GellidLakeFill.Lake l = lake.get();
-        if (l == null) return original.call(level, pos, state, flags);
+        if (l == null || FloaterStones.isStone(level, pos)) return original.call(level, pos, state, flags);
         BlockState found = level.getBlockState(pos);
         boolean written = original.call(level, pos, state, flags);
         l.record(pos, state, found, written);

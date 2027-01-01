@@ -11,8 +11,7 @@ out vec2 texCoord0;
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
-    // RADIAL distance from the lens (ModelViewMat = projector VIEW, Position camera-relative). METRIC PIN: this length()
-    // MUST match the decal's length(worldRel - ProjectorEye). Never axial pc.z/pc.w.
+    // measured from the lens and not along its axis, since the decal compares this with its own length(worldRel - ProjectorEye)
     coneDist = length((ModelViewMat * vec4(Position, 1.0)).xyz);
     texCoord0 = UV0;
 }

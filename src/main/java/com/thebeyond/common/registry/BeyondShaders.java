@@ -4,7 +4,6 @@ import net.minecraft.client.renderer.ShaderInstance;
 
 import javax.annotation.Nullable;
 
-/** Null until {@code ModClientEvents.onRegisterShaders} populates them. */
 public class BeyondShaders {
     private static ShaderInstance ENTITY_DEPTH_SHADER;
     private static ShaderInstance REFUGE_GRADIENT_SHADER;
@@ -46,7 +45,6 @@ public class BeyondShaders {
         MIRROR_SHADER = instance;
     }
 
-    /** Data-driven item-icon grade: ramp LUT (Sampler1) blended at a Strength uniform. */
     @Nullable
     public static ShaderInstance getProjectorGradeData() {
         return PROJECTOR_GRADE_DATA_SHADER;
@@ -56,7 +54,6 @@ public class BeyondShaders {
         PROJECTOR_GRADE_DATA_SHADER = instance;
     }
 
-    /** Writes R+G packed radial distance from the projector lens. */
     @Nullable
     public static ShaderInstance getProjectorDist() {
         return PROJECTOR_DIST_SHADER;
@@ -66,7 +63,6 @@ public class BeyondShaders {
         PROJECTOR_DIST_SHADER = instance;
     }
 
-    /** Nearest block surface strictly beyond the first depth layer. */
     @Nullable
     public static ShaderInstance getProjectorDistPeel() {
         return PROJECTOR_DIST_PEEL_SHADER;
@@ -76,7 +72,6 @@ public class BeyondShaders {
         PROJECTOR_DIST_PEEL_SHADER = instance;
     }
 
-    /** Entity depth: radial distance in R and G, entity bit in B, NEW_ENTITY vertex format. */
     @Nullable
     public static ShaderInstance getProjectorDistEntity() {
         return PROJECTOR_DIST_ENTITY_SHADER;
@@ -86,7 +81,6 @@ public class BeyondShaders {
         PROJECTOR_DIST_ENTITY_SHADER = instance;
     }
 
-    /** Block entity depth: the block encoding (entity bit off, blocks-only distance in B) from NEW_ENTITY vertices. */
     @Nullable
     public static ShaderInstance getProjectorDistBlockEntity() {
         return PROJECTOR_DIST_BLOCK_ENTITY_SHADER;

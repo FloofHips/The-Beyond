@@ -1,5 +1,6 @@
 package com.thebeyond.common.worldgen;
 
+import com.thebeyond.api.worldgen.BeyondClearings;
 import com.thebeyond.api.worldgen.BeyondForeignStructureProfiles;
 import com.thebeyond.api.worldgen.BeyondTerrainState;
 import com.thebeyond.api.worldgen.StructureIntegrationProfile;
@@ -136,7 +137,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
 
     static final int WRAP_RANGE = BeyondTerrainParams.DEFAULTS.wrapRange();
 
-    /** The one wrap and warp transform, every density, biome and heightmap query must go through it. */
     public static long computeWrappedCoords(int globalX, int globalZ) {
         return computeWrappedCoords(globalX, globalZ, activeTerrainParams);
     }
@@ -157,6 +157,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             warpedInputX = globalX;
             warpedInputZ = globalZ;
         } else {
+            // computeOctaveFields repeats this warp for the density, so a change here must be made there too
             double warpScale = params.warpScale();
             double warpAmplitude = params.warpAmplitude();
             double warpInX = globalX * warpScale;
@@ -181,7 +182,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     public static int unpackWrappedX(long packed) { return (int) (packed >> 32); }
     public static int unpackWrappedZ(long packed) { return (int) packed; }
 
-    /** Coords and scales MUST be paired index-wise or the octave anti-cancellation invariant breaks. */
     private static void computeOctaveFields(
             int globalX, int globalZ,
             BeyondTerrainParams params,
@@ -210,7 +210,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
 
         double frequency = 1.0;
         for (int k = 0; k < NUM_OCTAVES; k++) {
-            // Floor at MIN_WRAP_RANGE: guards a datapack's minimal wrap_range × 0.77 falling below the validation floor.
+            // the range stays at MIN_WRAP_RANGE or more, since a datapack's smallest wrap_range times 0.77 would fall below it
             int wrapRange_k = Math.max(
                     BeyondTerrainParams.MIN_WRAP_RANGE,
                     (int) (baseWrapRange * OCTAVE_WRAP_FACTORS[k]));
@@ -256,7 +256,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                 if (simplexNoise == null || biomeSimplexNoise == null || warpZSimplexNoise == null || globalHOffsetNoise == null || globalVOffsetNoise == null || globalCOffsetNoise == null) {
 
                     seed = worldSeed;
-                    // sequential seed offsets, the next free one is +6, never reuse one
+                    // the seed offsets follow one another, so the next free one is +6 and none may be used twice
                     RandomSource random1 = RandomSource.create(worldSeed);
                     RandomSource random2 = RandomSource.create(worldSeed + 1);
                     RandomSource random3 = RandomSource.create(worldSeed + 2);
@@ -287,7 +287,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         }
     }
 
-    /** Falls back to piece bboxes (fail-soft) if absent in a rare disk-loaded window. */
     static volatile StructureTemplateManager the_beyond$templateManager;
 
     private static final int FORESEEN_CAP = 1 << 16;
@@ -297,7 +296,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     private volatile Function<ChunkPos, List<StructureStart>> the_beyond$seer;
     private ChunkGeneratorStructureState the_beyond$unforeseen;
 
-    /** Jigsaws stay with their chunk, since their seats dodge the others, and so do the rings, whose seed only that state has. */
+    /** A jigsaw picks its height by its neighbours and a ring needs the seed of this state, so both stay with their own chunk. */
     private synchronized void the_beyond$makeSeer(RegistryAccess registryAccess, ChunkGeneratorStructureState state,
             StructureManager structureManager, LevelHeightAccessor height, StructureTemplateManager templates) {
         if (the_beyond$seer != null) return;
@@ -326,8 +325,8 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         };
     }
 
-    /** The same in any order of generation. Empty while foreseeing, or a structure that wraps a jigsaw would ask forever. */
     List<BeyondStructureArbiter.Contender> the_beyond$foresee(ChunkPos pos) {
+        // nothing is foreseen while already foreseeing, since a structure that wraps a jigsaw would ask forever
         if (the_beyond$seer == null || FORESEEING.get()) return List.of();
         List<BeyondStructureArbiter.Contender> known = the_beyond$foreseen.get(pos.toLong());
         if (known != null) return known;
@@ -342,10 +341,10 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return known;
     }
 
-    /** Hands a chunk the starts already made for it, once, since building a start can move its pieces. */
     private void the_beyond$takeForeseen(ChunkAccess chunk) {
         ChunkPos pos = chunk.getPos();
         if (the_beyond$foresee(pos).isEmpty()) return;
+        // building a start can move its pieces, so the chunk takes the ones already made for it, and only once
         List<StructureStart> starts = the_beyond$unborn.remove(pos.toLong());
         for (StructureStart start : starts != null ? starts : the_beyond$seer.apply(pos)) {
             chunk.setStartForStructure(start.getStructure(), start);
@@ -375,7 +374,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             BeyondStructureArbiter.arbitrateBirth(chunk, this, startReg);
         }
 
-        // vanilla references starts only within 8 chunks, so the mask is seeded here or a far arm cuts straight
+        // vanilla references a start only within 8 chunks, so its mask is cached here or the carve of a long one would end there
         if (BeyondTerrainState.isActive()) {
             try {
                 var structReg = registryAccess.registryOrThrow(Registries.STRUCTURE);
@@ -384,7 +383,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                     if (the_beyond$carver.the_beyond$maskCache.containsKey(start)) continue;
                     ResourceLocation key = structReg.getKey(start.getStructure());
                     StructureIntegrationProfile profile = BeyondForeignStructureProfiles.resolve(start.getStructure(), key);
-                    if (profile == null || !profile.carve()) continue;      // only carve structures need far reach
+                    if (profile == null || !profile.carve()) continue;
                     boolean layerDistributed = AutoHostWarmUp.layerDistributed(key, start, getBiomeSource().possibleBiomes());
                     boolean floater = profile.anchor() == StructureIntegrationProfile.Anchor.FLOATING
                             || BeyondForeignStructureProfiles.isAutoFloatCarved(key);
@@ -392,7 +391,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                             || BeyondForeignStructureProfiles.isAutoSeatedProjected(key);
                     boolean seated = !floater
                             && (distributed || profile.anchor() == StructureIntegrationProfile.Anchor.SEATED);
-                    // built exactly as the carve builds it, the cache keeps the first mask so nothing left out here comes back
+                    // the mask is built as the carve builds it, since the cache keeps the first one and nothing is added later
                     CarveMask m = the_beyond$carver.the_beyond$buildMask(start, seated, distributed, layerDistributed,
                             profile.flushTolerance(), profile.connectDetached());
                     m.carveOnly = BeyondForeignStructureProfiles.isEmbedded(key);
@@ -412,7 +411,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                     }
                 }
             } catch (Throwable ignored) {
-                // fail-soft: a seed miss only reverts to the reference-based (near-chunk) discovery
+                // when this fails, the near chunks still find the structure through vanilla's references
             }
         }
     }
@@ -438,7 +437,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         ColumnScratch scratch = SCRATCH.get();
         initColumnScratch(x, z, distanceFromOrigin, scratch);
 
-        // scanTop must track generateEndTerrain's fill range (dimMaxY-33): an island layer can sit anywhere below it.
+        // scanTop must track generateEndTerrain's fill range (dimMaxY-33), since an island layer can sit anywhere below it.
         int scanTop = level.getMaxBuildHeight() - 33;
         for (int y = scanTop; y >= level.getMinBuildHeight(); y--) {
             if (isSolidTerrainScratch(y, scratch)) {
@@ -459,8 +458,8 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return 10;
     }
 
-    // density callers must pass wrapped coords or streaks appear past 500k, the biome source passes grid coords
     public static double getHorizontalBaseScale(int x, int z) {
+        // callers must pass wrapped coords, or streaks appear past 500k blocks
         return getHorizontalBaseScale(x, z, globalHOffsetNoise);
     }
     public static double getHorizontalBaseScale(int x, int z, PerlinSimplexNoise noise) {
@@ -557,7 +556,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return envelopeLow + (envelopeHigh - envelopeLow) * ((v + 1.0) * 0.5);
     }
 
-    // band blend: a lerp over fixed-frequency bands removes the X*dh/dX streak term, the smoothstep hides seams
+    // bands of fixed frequency are blended, since a frequency that changes along the way would draw streaks far from the origin
     private static final int BB_BAND_COUNT = 17;
     private static final double[] BB_BAND_FREQUENCIES = new double[BB_BAND_COUNT];
     private static final double BB_LOG_H_MIN;
@@ -611,7 +610,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     public static double getCycleHeight(int x, int z, PerlinSimplexNoise noise) {
         Double override = cycleHeightOverride;
         if (override != null) return override;
-        // Period 1M blocks keeps cyclicDensity's divisor discontinuities from piling up in one scene.
+        // the cycle height changes slowly, since the island layers sit at multiples of it and would slant if it changed fast
         double freq = 0.00005 * cycleHeightFrequencyMultiplier;
         return globalNoiseOffset(5, 100, x * freq, z * freq, noise);
     }
@@ -639,7 +638,8 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     }
 
     public static double getTerrainDensity(int globalX, int globalY, int globalZ) {
-        return getTerrainDensity(globalX, globalY, globalZ, activeTerrainParams);
+        return getTerrainDensity(globalX, globalY, globalZ, activeTerrainParams)
+                - MAX_NOISE * BeyondClearings.strengthAt(globalX, globalY, globalZ);
     }
 
     public static double getTerrainDensity(int globalX, int globalY, int globalZ, BeyondTerrainParams paramsOverride) {
@@ -764,17 +764,17 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
 
     static final double AIR_SENTINEL = Double.NEGATIVE_INFINITY;
 
-    /** Skips the noise only when its peak plus beardCap misses the threshold, beardCap is +INF wherever a beard touches. */
     static double terrainDensityOrSkip(int globalY, ColumnScratch s, double cycleHeight, double threshold, double beardCap) {
         int shiftedY = globalY + TERRAIN_Y_OFFSET;
         double ef = edgeGradientFactor(shiftedY, s.dimMinY, s.dimMaxY);
         if (ef <= 0.0) return AIR_SENTINEL;
         double cyc = cyclicDensity(shiftedY, cycleHeight);
+        // the noise is skipped when even its peak misses the threshold, so a cell touched by a beard passes an infinite beardCap
         if (ef * cyc * MAX_NOISE + beardCap <= threshold) return AIR_SENTINEL;
         return noiseDensity(shiftedY, s, ef, cyc);
     }
 
-    /** Same as noiseDensity, or AIR_SENTINEL once the octaves left cannot lift the density above limit. */
+    /** The result is that of noiseDensity, or AIR_SENTINEL once the octaves left cannot lift the density above limit. */
     static double noiseDensityOrAir(int shiftedY, ColumnScratch s, double ef, double cyc, double limit) {
         if (s.octave0Set) {
             double rise = OCTAVE0_SLOPE * s.vScales[0] * Math.abs(shiftedY - s.octave0Y) + OCTAVE0_SEAMS;
@@ -838,6 +838,9 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         public double cycleHeight;
         public double threshold;
         public double islandEnvelope;
+        int x;
+        int z;
+        BeyondClearings.Clearing[] clearings = {};
         public int dimMinY;
         public int dimMaxY;
         int octave0Y;
@@ -850,7 +853,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
 
     static final ThreadLocal<ColumnScratch> SCRATCH =
             ThreadLocal.withInitial(ColumnScratch::new);
-    /** Kept distinct from {@link #SCRATCH} so a roof probe never clobbers the hot loop's own column state. */
+    // the probes have a scratch of their own, so that they never overwrite the column of the hot loop
     static final ThreadLocal<ColumnScratch> PROBE_SCRATCH =
             ThreadLocal.withInitial(ColumnScratch::new);
     private static final ThreadLocal<BlockPos.MutableBlockPos> MUTABLE =
@@ -884,6 +887,9 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         s.cycleHeight = getCycleHeight(s.wrappedXs[0], s.wrappedZs[0], cNoise);
         s.threshold = getThreshold(s.wrappedXs[0], s.wrappedZs[0], distanceFromOrigin);
         s.islandEnvelope = useIslandEnvelope ? getIslandEnvelope(globalX, globalZ) : 1.0;
+        s.x = globalX;
+        s.z = globalZ;
+        s.clearings = BeyondClearings.near(globalX, globalZ);
         s.dimMinY = BeyondTerrainState.getDimMinY();
         s.dimMaxY = BeyondTerrainState.getDimMaxY();
         s.octave0Set = false;
@@ -903,11 +909,15 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         double density = getTerrainDensity(globalY, s.hScales, s.vScales, s.cycleHeight,
                 s.wrappedXs, s.wrappedZs, useBandBlend ? s.bbLoIdx : null,
                 useBandBlend ? s.bbT : null, s.dimMinY, s.dimMaxY);
-        return density * s.islandEnvelope;
+        return density * s.islandEnvelope - clearedDensity(globalY, s);
     }
 
-    /** Every mutable input of the column fields, so a kept column is reused only while none of them changed. */
+    private static double clearedDensity(int globalY, ColumnScratch s) {
+        return s.clearings.length == 0 ? 0.0 : MAX_NOISE * BeyondClearings.strongest(s.clearings, s.x, globalY, s.z);
+    }
+
     private static final class DensityInputs {
+        // a kept column is only reused while none of these changed, so every mutable input has to be listed here
         final Object simplex = simplexNoise, biomeSimplex = biomeSimplexNoise, warpZ = warpZSimplexNoise, h = globalHOffsetNoise,
                 v = globalVOffsetNoise, c = globalCOffsetNoise, params = activeTerrainParams, cycle = cycleHeightOverride,
                 hScale = hScaleOverride, vScale = vScaleOverride;
@@ -940,7 +950,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     private static volatile DensityInputs densityInputs;
     private static final ThreadLocal<ColumnMemo> COLUMN_MEMO = ThreadLocal.withInitial(ColumnMemo::new);
 
-    /** getTerrainDensity for the biome fill, which reads each column at every quart of height, so its column fields are kept. */
     public static double getTerrainDensityKept(int globalX, int globalY, int globalZ) {
         DensityInputs in = densityInputs;
         if (in == null || !in.current()) densityInputs = in = new DensityInputs();
@@ -969,7 +978,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     }
 
     private static boolean solidTerrainScratch(int globalY, ColumnScratch s) {
-        // The air-gap skip's bound: where even the noise's peak cannot reach the threshold, the noise is not sampled.
         int shiftedY = globalY + TERRAIN_Y_OFFSET;
         double ef = edgeGradientFactor(shiftedY, s.dimMinY, s.dimMaxY);
         if (ef <= 0.0 || ef * cyclicDensity(shiftedY, s.cycleHeight) * MAX_NOISE * s.islandEnvelope <= s.threshold) return false;
@@ -1025,7 +1033,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             boolean beardEmpty = BeardSkip.empty(beard);
             List<CarveMask> carveMasks = the_beyond$collectCarveMasks(structureManager, chunkPos);
 
-            // A Beardifier lift or carve mask can make a gap cell solid, so each cell bounds the noise by its own lifts.
+            // a beard or a mask can add ground where the noise has none, so the cap is 0 only when none here does
             double chunkBeardCap = Double.POSITIVE_INFINITY;
             if (the_beyond$onlySubtractive(carveMasks)
                     && !structureManager.startsForStructure(chunkPos,
@@ -1103,7 +1111,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         BeyondStructureCarver.the_beyond$logCeilApron();
         BeyondStructureCarver.the_beyond$logCarveBranches();
         BeyondStructureCarver.the_beyond$logRim();
-        // Embedded (crashed ships): no beard_thin lift over the hull, so the island buries it instead of raising a platform.
+        // A crashed ship gets no beard_thin lift over its hull, so the island buries it instead of raising a platform.
         boolean suppressBeard = false;
         for (int mi = 0; mi < carveMasks.size(); mi++) {
             CarveMask m = carveMasks.get(mi);
@@ -1124,7 +1132,8 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     static boolean the_beyond$placesStoneAt(int y, ColumnScratch s, double cycleHeight, double baseThreshold,
             double beardCap, java.util.function.IntToDoubleFunction beardAt,
             BeyondStructureCarver.ColumnCarveState carve) {
-        boolean placed = the_beyond$placesStoneCore(y, s, cycleHeight, baseThreshold, beardCap, beardAt, carve);
+        boolean placed = the_beyond$placesStoneCore(y, s, cycleHeight, baseThreshold + clearedDensity(y, s),
+                beardCap, beardAt, carve);
         if (placed && carve != null) carve.notePlaced(y);
         return placed;
     }
@@ -1136,9 +1145,9 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                 || (carve != null && carve.liftKeeps(y) && the_beyond$liftedSolid(y, s, cycleHeight, baseThreshold, carve));
     }
 
-    /** The island's density read the lift lower down, so its relief rises whole and only a hard clear removes it. */
     private static boolean the_beyond$liftedSolid(int y, ColumnScratch s, double cycleHeight, double threshold,
             BeyondStructureCarver.ColumnCarveState carve) {
+        // the density is read liftL blocks lower, so the relief rises whole, and only a cell that the carve empties stays empty
         double ys = y - carve.liftL;
         int y0 = (int) Math.floor(ys);
         double fr = ys - y0;
@@ -1165,7 +1174,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             beardDelta = beardAt.applyAsDouble(y);
             baseBeardDelta = carve != null ? carve.baseBeardDeltaAt(y) : 0.0;
             double cyc = cyclicDensity(shiftedY, cycleHeight);
-            // Summed in the order of the density below, so rounding cannot pass a cell this bound skips.
+            // the terms are summed in the order of the density below, so that rounding cannot pass a cell this bound skips
             if (ef * cyc * MAX_NOISE + beardDelta + baseBeardDelta <= baseThreshold) return false;
             density = noiseDensityOrAir(shiftedY, s, ef, cyc, baseThreshold - beardDelta - baseBeardDelta);
             if (density == AIR_SENTINEL) return false;
@@ -1186,7 +1195,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         if (carve != null && carve.inCarveBand(y) && !carve.pedestalBandAt(y)) {
             double penalty = carve.carvePenaltyAt(y, s);
             if (penalty == Double.POSITIVE_INFINITY) return false;
-            // Skirt never cuts a cell any beard fills, or it would carve holes into a beard-lifted ground connection.
+            // the soft edge of a carve leaves a cell alone where a beard adds ground, or it would dig holes into it
             if (penalty > 0.0 && baseBeardDelta <= 0.0 && beardDelta <= 0.0) {
                 finalDensity -= penalty;
                 return finalDensity > baseThreshold;
@@ -1195,7 +1204,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return true;
     }
 
-    /** Per-column union scratch, thread-local and grown on demand so the hot loop allocates nothing after warm-up. */
     static final class CarveBits {
         int[] dxz = new int[512], lo = new int[512], hi = new int[512], gLo = new int[512];
         boolean[] seat = new boolean[512], filled = new boolean[512], dist = new boolean[512], base = new boolean[512];
@@ -1228,7 +1236,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     }
     static final ThreadLocal<CarveBits> CARVE_BITS = ThreadLocal.withInitial(CarveBits::new);
 
-    /** Per-column occupancy of the real footprint, not the box, so clearing never cuts a cube around a sparse structure. */
+    /** The mask holds a span for each column and not one box, or clearing would cut a cube around a sparse structure. */
     public static final class CarveMask {
         final int oX, oZ, w, d;
         final long[] occ;
@@ -1258,7 +1266,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             if (i < 0 || i >= w || j < 0 || j >= d) return false;
             return boxTop[i + j * w] != Integer.MIN_VALUE;
         }
-        /** Per column, 1 + the floor's height above gLo when its piece does not stand on the start piece's floor, else 0. */
         short[] floorOff;
         int floorFor(int x, int z, boolean base) {
             int seat = baseBox.minY();
@@ -1279,7 +1286,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             int i = x - oX, j = z - oZ;
             return i >= 0 && i < w && j >= 0 && j < d ? roomRoof[i + j * w] : Integer.MIN_VALUE;
         }
-        /** The piece boxes the lift keeps out of: a buried piece's box is left out, its margin being ground. */
+        // the lift stays out of these piece boxes, but a buried piece is not among them since its margin is ground
         int[] liftBoxTop, liftBoxBot;
         boolean insideLiftBoxAt(int x, int y, int z) {
             if (liftBoxTop == null) return insideBoxAt(x, y, z);
@@ -1292,7 +1299,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         boolean inBuriedInterior(int x, int y, int z) {
             return buriedInterior != null && buriedInterior.contains(net.minecraft.core.BlockPos.asLong(x, y, z));
         }
-        /** Every piece's own box. The per-column spans merge boxes stacked on different islands into one pillar. */
+        // each piece keeps its box here, since the spans per column merge boxes stacked on different islands into one pillar
         BoundingBox[] pieceBoxes;
         boolean insideBoxAt(int x, int y, int z) {
             if (boxTop == null) return false;
@@ -1327,7 +1334,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             return x >= baseBox.minX() - m && x <= baseBox.maxX() + m
                 && z >= baseBox.minZ() - m && z <= baseBox.maxZ() + m;
         }
-        // DT3_CAP + 1 outside the padded grid or without a field, and the carve falls back to the 2.5D ellipse
         int dt3At(int x, int y, int z) {
             if (dt3 == null) return DT3_CAP + 1;
             int i = x - dt3OX, j = z - dt3OZ;
@@ -1382,7 +1388,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                 if (!groundPlanDone) {
                     ColumnScratch probe = new ColumnScratch();
                     int[] col = { Integer.MIN_VALUE, Integer.MIN_VALUE };
-                    // The start's box, which every chunk carving the start intersects, is the mask less its pad.
+                    // the plan ends inside the chunks that the start's box touches, since those farther out may not read it
                     int pad = BeyondStructureCarver.ENVELOPE_PAD;
                     BoundingBox reach = new BoundingBox(oX + pad, baseBox.minY(), oZ + pad,
                             oX + w - 1 - pad, baseBox.maxY(), oZ + d - 1 - pad);
@@ -1406,7 +1412,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
 
         private volatile long[] courtyardBits;
 
-        /** A column of the start box that walls close in from its edge: the only place a pedestal's deck still fills. */
         boolean courtyard(int x, int z) {
             long[] bits = courtyardBits;
             if (bits == null) {
@@ -1433,7 +1438,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                 for (int bi = 0; bi < bw; bi++) {
                     int i = bx0 + bi - oX, j = bz0 + bj - oZ, c = bi + bj * bw;
                     int bit = i + j * w;
-                    // An arch overhead does not close a yard: only a column standing from under floor + 3 is a wall.
+                    // An arch overhead does not close a courtyard, since only a column that starts below floor + 3 is a wall.
                     boolean wall = i >= 0 && i < w && j >= 0 && j < d && (occ[bit >> 6] & (1L << (bit & 63))) != 0
                             && !isFilled(bit) && (wallLo != null ? wallLo[bit] : colLo(bit)) < top;
                     open[c] = !wall;
@@ -1457,7 +1462,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             return out;
         }
 
-        /** 0 unknown, 1 open, 2 island rock right over the bit's top. Races only ever write the same value. */
+        // threads that race here only write the same value, so this memo needs no lock
         private byte[] rockOverTopMemo;
 
         boolean rockOverTop(int x, int z, ColumnScratch probe) {
@@ -1471,12 +1476,12 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             memo[bit] = (byte) (solid ? 2 : 1);
             return solid;
         }
-        // 16-bit offset covers the full build height: a tower stacked >255 above gLo won't clamp and go un-carved.
         static void encodeColumnSpans(long[] occ, int[] cLo, int[] cHi, int gLo, short[] colLoOff, short[] colHiOff, int n) {
             for (int bit = 0; bit < n; bit++) {
                 if ((occ[bit >> 6] & (1L << (bit & 63))) == 0) continue;
                 int lo = cLo[bit] - gLo, hi = cHi[bit] - gLo;
                 if (lo < 0) lo = 0;
+                // 16 bits cover the full build height, so a tower more than 255 above gLo is not cut short and left uncarved
                 if (lo > 0xFFFF) lo = 0xFFFF;
                 if (hi > 0xFFFF) hi = 0xFFFF;
                 if (hi < lo) hi = lo;
@@ -1499,7 +1504,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                     seeded = true;
                 }
             }
-            // Occupied columns with no captured block: seed the whole slab to match the 2.5D model.
+            // an occupied column without captured blocks is solid from its lowest to its highest y, since nothing finer is known
             int n = w * d;
             for (int bit = 0; bit < n; bit++) {
                 if ((occ[bit >> 6] & (1L << (bit & 63))) == 0) continue;
@@ -1522,7 +1527,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             if ((occ[bit >> 6] & (1L << (bit & 63))) == 0) return false;
             return cLo[bit] <= y && y <= cHi[bit];
         }
-        // borderSource=true treats out-of-grid as a distance-0 source, so the erosion step never seals the exterior.
+        // a border source counts everything outside the grid as distance 0, so the erosion step never seals the exterior
         static void chebyshevDT(int[] dist, int w, int d, int cap, boolean borderSource) {
             for (int z = 0; z < d; z++) {
                 for (int x = 0; x < w; x++) {
@@ -1550,7 +1555,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                 }
             }
         }
-        // two-pass 3x3x3 distance transform with no border source, so outside the seeds it reads DT3_CAP, not 0
         static void chebyshevDT3(byte[] dist, int w, int d, int layers, int cap) {
             for (int L = 0; L < layers; L++) {
                 for (int z = 0; z < d; z++) {
@@ -1575,7 +1579,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                     }
                 }
             }
-            // backward pass, descending: the mirrored 13 neighbours
             for (int L = layers - 1; L >= 0; L--) {
                 for (int z = d - 1; z >= 0; z--) {
                     for (int x = w - 1; x >= 0; x--) {
@@ -1600,7 +1603,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                 }
             }
         }
-        /** Clears enclosed interior void per Y so islands can't form inside, bays wider than closeR stay terrain. */
+        /** Voids walled in at a given Y are filled so no island forms inside, but a gap over twice closeR wide stays terrain. */
         static int fillEnclosed(long[] occ, long[] filledOcc, int w, int d, int[] cLo, int[] cHi, int gLo, int gHi, int closeR) {
             if (w <= 2 || d <= 2 || gHi < gLo) return 0;
             int n = w * d;
@@ -1616,9 +1619,9 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             for (int y = gLo; y <= gHi; y++) {
                 for (int c = 0; c < n; c++) { wall[c] = wallAtY(occ, cLo, cHi, c, y); dist[c] = wall[c] ? 0 : cap; }
                 chebyshevDT(dist, w, d, cap, false);
-                // erode to the closing, then put the raw walls back, or the open border erodes real walls and the flood leaks
                 for (int c = 0; c < n; c++) dist[c] = (dist[c] > closeR) ? 0 : cap;
                 chebyshevDT(dist, w, d, cap, true);
+                // the raw walls are put back after the erosion, since the open border erodes them too and the flood would leak in
                 for (int c = 0; c < n; c++) inC[c] = dist[c] > closeR || wall[c];
                 java.util.Arrays.fill(reached, false);
                 int sp = 0;
@@ -1640,7 +1643,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                     if (z > 0)     { int nb = bit - w; if (!reached[nb] && !inC[nb]) { reached[nb] = true; stack[sp++] = nb; } }
                     if (z < d - 1) { int nb = bit + w; if (!reached[nb] && !inC[nb]) { reached[nb] = true; stack[sp++] = nb; } }
                 }
-                // an empty column clears here only when the flood cannot reach it, a reached one drains out and stays terrain
+                // an empty column is only cleared when the flood cannot reach it, since a reached one is open to the outside
                 for (int bit = 0; bit < n; bit++) {
                     if ((occ[bit >> 6] & (1L << (bit & 63))) != 0) continue;
                     if (reached[bit]) continue;
@@ -1684,7 +1687,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             }
             return best;
         }
-        /** The column a fringe cell erodes toward, so the cut follows the local lobe height, -1 if none. */
         int nearestOccupiedBit(int x, int z, int reach) {
             if (x < oX - reach || x > oX + w - 1 + reach || z < oZ - reach || z > oZ + d - 1 + reach) return -1;
             int i = x - oX, j = z - oZ;
@@ -1702,7 +1704,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
             }
             return bestBit;
         }
-        // rings of growing r meet the nearest box first, so the d == 0 break and the lateral prune fire early
         int collectOccupiedBits(int x, int z, int reach,
                                 int[] oDxz, int[] oLo, int[] oHi, int[] oGLo, boolean[] oSeat, boolean[] oFilled, boolean[] oDist,
                                 boolean[] oBase, CarveMask[] oMask, int[] oColX, int[] oColZ, int[] oD2, int n) {
@@ -1796,7 +1797,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         public static CarveMask fromBoxes(List<BoundingBox> boxes, boolean seated, int closeR, boolean distributed, boolean layerDistributed) {
             return fromBoxes(boxes, seated, closeR, distributed, layerDistributed, false);
         }
-        /** {@code connectDetached} runs the real connector in buildMask's order, so its columns reach colLo/colHi and dt3. */
         public static CarveMask fromBoxes(List<BoundingBox> boxes, boolean seated, int closeR, boolean distributed, boolean layerDistributed, boolean connectDetached) {
             int oX = Integer.MAX_VALUE, oZ = Integer.MAX_VALUE, mX = Integer.MIN_VALUE, mZ = Integer.MIN_VALUE;
             int gLo = Integer.MAX_VALUE, gHi = Integer.MIN_VALUE;
@@ -1829,7 +1829,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                 BeyondStructureCarver.the_beyond$connectDetached(boxes, occ, cLo, cHi, w, d, gy, oX, oZ, corrOcc);
                 gLo = gy[0]; gHi = gy[1];
             }
-            // Real-block seeds, so a lateral air gap between boxes stays far in true 3D instead of bridged by a column.
+            // each box is seeded cell by cell, since one span per column would bridge the air gap between two boxes
             IntArrayList bI = null, bJ = null, bY = null; boolean[] hasBlock = null;
             if (distributed) {
                 bI = new IntArrayList(); bJ = new IntArrayList(); bY = new IntArrayList();
@@ -1897,7 +1897,6 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return false;
     }
 
-    /** Inside a piece box or the ground under it, widened by the lake shore with rounded corners. */
     public static boolean the_beyond$insideAnyPieceClearance(List<CarveMask> masks, int x, int y, int z) {
         for (int i = 0, n = masks.size(); i < n; i++) {
             BoundingBox[] boxes = masks.get(i).pieceBoxes;
@@ -1912,12 +1911,12 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return false;
     }
 
-    /** Uses the bbox, not occupancy: the gellid-void pool sits in the open interior an occupancy test would miss. */
     public static boolean the_beyond$insideAnyStructureFootprint(List<CarveMask> masks, int x, int y, int z) {
         for (int i = 0, n = masks.size(); i < n; i++) {
             CarveMask m = masks.get(i);
             if (x < m.oX - STRUCT_FEATURE_MARGIN_LAT || x >= m.oX + m.w + STRUCT_FEATURE_MARGIN_LAT
                     || z < m.oZ - STRUCT_FEATURE_MARGIN_LAT || z >= m.oZ + m.d + STRUCT_FEATURE_MARGIN_LAT) continue;
+            // the whole box counts and not only its blocks, since the gellid void's pool lies in the open middle of the structure
             if (y >= m.gLo - STRUCT_FEATURE_MARGIN_DOWN && y <= m.gHi + STRUCT_FEATURE_MARGIN_UP) return true;
         }
         return false;
@@ -1931,7 +1930,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     }
 
     private static double cyclicDensity(int y, double cycleHeight) {
-        // floorMod-style: Java's % returns the dividend's sign, which would invert the modifier below y=0.
+        // the formula is that of floorMod, since Java's % keeps the dividend's sign and would invert the modifier below y=0
         double mod = ((y % cycleHeight) + cycleHeight) % cycleHeight;
         double normalizedY = mod / cycleHeight;
         if (normalizedY < 0.8) {
@@ -1960,7 +1959,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         }
 
         if (y >= topFadeStart) {
-            // Clamp: y above topZeroY would otherwise flip sign and leak phantom solid biomes at high y.
+            // the gradient is clamped, since above topZeroY its sign would flip and the sky would count as solid ground
             gradientTop = Math.max(0.0, (topZeroY - y) / 64.0);
         }
 
@@ -1986,7 +1985,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     }
 
     private static double globalNoiseOffsetBlur3x3(double min, double max, double x, double z, PerlinSimplexNoise noise) {
-        final double delta = 1.0; // one simplex cell in noise-space
+        final double delta = 1.0;
         double sum = 0.0;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -2063,7 +2062,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor height, RandomState random) {
         computeNoisesIfNotPresent(random);
         BeyondTerrainStateInternal.setDimBounds(height.getMinBuildHeight(), height.getMaxBuildHeight());
-        // far-field terrain is Beyond's own density, so column readers use it too or they see phantom vanilla terrain
+        // this far out the terrain comes from the Beyond's density, so a column is read from it and not from the vanilla noise
         double dist = Math.sqrt((double) x * x + (double) z * z);
         if (dist >= 650.0 && BeyondTerrainState.isActive()) {
             int minY = height.getMinBuildHeight();
@@ -2082,7 +2081,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return super.getBaseColumn(x, z, height, random);
     }
 
-    /** Flags the rock fillFromNoise leaves in a column that no structure touches, from the bottom of the world up. */
+    /** The loops must match fillFromNoise or far islands look unlike the real ones, and index 0 is the bottom of the world. */
     public void naturalRock(int x, int z, LevelHeightAccessor height, RandomState random, boolean[] rock) {
         computeNoisesIfNotPresent(random);
         int minY = height.getMinBuildHeight();
@@ -2154,7 +2153,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         return null;
     }
 
-    /** Re-skins a beard lift near a structure with a neighbour's surface, since the default block reads as a pale slab. */
+    /** A beard lift near a structure takes a neighbour's surface, since its bare end stone would read as a pale slab. */
     private void the_beyond$skinStructureCover(StructureManager structureManager, ChunkAccess chunk) {
         if (!BeyondTerrainState.isActive()) return;
         ChunkPos cp = chunk.getPos();
@@ -2180,7 +2179,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
                 if (y == Integer.MIN_VALUE || !chunk.getBlockState(m.set(x, y, z)).is(Blocks.END_STONE)) continue;
                 BlockState[] skin = the_beyond$neighbourSkin(chunk, m, lx, lz, cp, top, bottom);
                 if (skin == null) continue;
-                // Course for course: repeating the top block at every depth would double the biome's surface.
+                // the skin is copied layer by layer, since repeating the top block at every depth would double the surface
                 for (int i = 0; i < COVER_SKIN_DEPTH; i++) {
                     BlockState st = skin[i];
                     if (st == null || st.isAir()) break;
@@ -2196,7 +2195,7 @@ public class BeyondEndChunkGenerator extends NoiseBasedChunkGenerator {
         BeyondTerrainStateInternal.setDimBounds(level.getMinBuildHeight(), level.getMaxBuildHeight());
         super.applyBiomeDecoration(level, chunk, structureManager);
 
-        // Clear column (0,0) so its heightmap re-primes on Beyond's stone, or the exit portal spawns on a foreign top.
+        // column (0,0) is cleared so its heightmap restarts on Beyond's stone, or the exit portal would spawn on a foreign top
         if (BeyondTerrainState.isActive()) {
             ChunkPos cp = chunk.getPos();
             if (cp.x == 0 && cp.z == 0) {

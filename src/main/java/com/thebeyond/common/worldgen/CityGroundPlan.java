@@ -4,7 +4,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 /** Ground under a pedestal city's first floor where the island misses it, grown out from the island's own edge. */
 final class CityGroundPlan {
-    /** Grid margin around the start box, room for the widest join the plan draws. */
+    // the widest join, which REACH_CAP limits, still has to end inside this margin around the start's box
     static final int PAD = 14;
     static final int SEAT_BAND = 4;
     static final int STEP = SEAT_BAND;
@@ -14,7 +14,6 @@ final class CityGroundPlan {
     static final int LOWER_GAP = 3;
     static final double MARGIN_LO = 1.0, MARGIN_HI = 4.0;
     static final double REACH_BASE = 6.0, REACH_PER_BLOCK = 1.6;
-    /** Overhang past which the join stops widening: the widest join still ends inside the grid. */
     static final double REACH_CAP = 16.0;
     static final int EDGE_FADE = 3;
     static final double TIP_THIN = 0.5;
@@ -36,7 +35,6 @@ final class CityGroundPlan {
     }
 
     interface Foot {
-        /** Height of the column's lowest block, MIN_VALUE off the ground floor. */
         int sole(int x, int z);
     }
 
@@ -46,13 +44,12 @@ final class CityGroundPlan {
 
     final int x0, z0, nx, nz, floor;
     final int[] topLo, topHi, botLo, botHi;
-    /** Ground around the floor, laid a course at a time only on a course already placed. */
     final int[] rampLo, rampHi;
     int held, step, missing, sunk, apron, volume, columns, edgeVolume, edgeColumns;
     double reach;
     boolean orphan;
     boolean[] inApron;
-    /** Blocks the island's surface rises around the floor, and liftCap where it stops, on a grid LIFT_PAD wider. */
+    // lift and liftCap sit on a grid LIFT_PAD wider on every side, since the island rises past the plan's own edge
     float[] lift;
     int[] liftCap;
     float liftMax;
@@ -146,7 +143,7 @@ final class CityGroundPlan {
                 int c = i + j * nx;
                 S[c] = foot.sole(x0 + i, z0 + j);
                 G[c] = S[c] != Integer.MIN_VALUE;
-                // Paving reads as raised only to close a pocket, elsewhere the ground meets every floor foot under it.
+                // a pad counts as raised only to close a pocket, since elsewhere the ground has to meet every foot of the floor
                 E[c] = G[c] && S[c] == F && pads.pad(x0 + i, z0 + j) ? F + 1 : S[c];
                 if (G[c]) seatIsland(terrain, x0 + i, z0 + j, S[c], T, B, L, c);
             }
@@ -167,7 +164,7 @@ final class CityGroundPlan {
         for (int c = 0; c < n; c++) {
             if (!W[c]) continue;
             seatIsland(terrain, x0 + c % nx, z0 + c / nx, F, T, B, L, c);
-            // An island lower down is ground to walk on, and filling up to the floor over it would stand as a podium.
+            // an island lower down is already ground to walk on, and a fill from it up to the floor would stand as a platform
             if (T[c] == Integer.MIN_VALUE) { miss[c] = true; p.apron++; }
         }
         if (p.missing > 0 || p.apron > 0) {
@@ -197,7 +194,6 @@ final class CityGroundPlan {
         return p;
     }
 
-    /** Top of the island run nearest ref within SEAT_REACH, a run solid past the window's top reading as reaching it. */
     static int topNear(Terrain t, int x, int z, int ref) {
         int best = Integer.MIN_VALUE;
         int hi = ref + SEAT_REACH, lo = ref - SEAT_REACH;
@@ -211,9 +207,9 @@ final class CityGroundPlan {
         return best;
     }
 
-    /** Top and base of the island run nearest the floor, and the highest top of any island further down. */
     private static void seatIsland(Terrain t, int x, int z, int F, int[] T, int[] B, int[] L, int c) {
         int best = topNear(t, x, z, F - 1);
+        // T and B bound the island run nearest the floor, and L is the highest rock under it, or T itself when T is too low
         T[c] = best;
         B[c] = Integer.MIN_VALUE;
         L[c] = Integer.MIN_VALUE;
@@ -318,13 +314,11 @@ final class CityGroundPlan {
                 double wantS = sm[c] / Math.max(wt[c], 1e-6) * Math.min(1.0, (double) e / EDGE_FADE);
                 double tip = far > 0 ? 1.0 - TIP_THIN * Math.pow(Math.min(1.0, dout[c] / far), 1.5) : 1.0;
                 double jitter = (jitter01(x, z) - 0.5) * 2.0 * rough;
-                // Never deeper than the island's own deepest base, and the new ground is at least one course.
                 int dNew = (int) Math.min(deepest, Math.max(A[c] ? 0 : 1, Math.round(wantS * tip + jitter)));
                 int lo = F - dNew;
                 if (A[c]) {
                     if (wantS - depth[c] < THICKEN_MIN) continue;
                     int hi = Math.min(B[c] - 1, F - 1);
-                    // The air under the island's base stays open: a cave, or the gap to an island below.
                     if (L[c] != Integer.MIN_VALUE) lo = Math.max(lo, L[c] + LOWER_GAP);
                     if (hi >= lo) { botLo[c] = lo; botHi[c] = hi; }
                 } else {
@@ -344,7 +338,6 @@ final class CityGroundPlan {
         }
     }
 
-    /** Columns a square of POCKET_R closes in between feet, where the nearest foot is raised or paving. */
     private boolean[] pockets(boolean[] G, int[] E) {
         boolean[] closed = square(square(G, POCKET_R, true), POCKET_R, false);
         boolean[] out = null;
@@ -382,7 +375,6 @@ final class CityGroundPlan {
         return out;
     }
 
-    /** Rock under the nearest foot, the higher on a tie, so ground beside a raised foot meets it. */
     private int nearestRock(boolean[] G, int[] S, int c, int r) {
         int i = c % nx, j = c / nx, best = Integer.MAX_VALUE, rock = floor - 1;
         for (int b = Math.max(0, j - r); b <= Math.min(nz - 1, j + r); b++) {
@@ -396,7 +388,7 @@ final class CityGroundPlan {
         return rock;
     }
 
-    /** Raises the island's surface to the rock under nearby soles, fading over a lobed reach so no ring forms. */
+    /** Next to the floor the island rises to the rock that the floor stands on, then fades out unevenly so that no ring shows. */
     private void lift(Terrain t, boolean[] G, int[] S, Field lobe, Field wave) {
         int n = nx * nz, F = floor;
         int[] off = { 1, -1, nx, -nx };
@@ -407,7 +399,6 @@ final class CityGroundPlan {
             for (int i = 1; i < nx - 1; i++) {
                 int c = i + j * nx;
                 if (G[c]) continue;
-                // Up to the highest neighbouring foot's base, so beside a raised foot the ground meets its rock.
                 int cap = Integer.MIN_VALUE;
                 for (int k = 0; k < 4; k++) if (G[c + off[k]]) cap = Math.max(cap, S[c + off[k]] - 1);
                 if (cap == Integer.MIN_VALUE) continue;
@@ -432,14 +423,13 @@ final class CityGroundPlan {
         for (int q = 0; q < rn; q++) {
             int ci = ring[q] % nx + LIFT_PAD, cj = ring[q] / nx + LIFT_PAD;
             int rx = x0 + ring[q] % nx, rz = z0 + ring[q] / nx;
-            // No chunk past the reach reads this plan, so the fade ends inside it or a chunk edge would cut it straight.
+            // no chunk past the reach reads this plan, so the fade ends before it, or a chunk border would cut it straight
             double safe = Math.min(Math.min(rx - reachX0, reachX1 - rx), Math.min(rz - reachZ0, reachZ1 - rz)) + 0.5;
             if (safe <= 0.0) continue;
             for (int j = Math.max(0, cj - reachCells); j <= Math.min(h - 1, cj + reachCells); j++) {
                 for (int i = Math.max(0, ci - reachCells); i <= Math.min(w - 1, ci + reachCells); i++) {
                     int e = i + j * w;
                     double d = Math.hypot(i - ci, j - cj), near = Math.min(1.0, d / LIFT_WAVE_NEAR);
-                    // the wave only shortens near the feet (no sunk ring), the raw distance still ends the fade at the reach
                     double push = LIFT_WAVE_AMP * wv[e] * (wv[e] > 0.0 ? near * near * (3.0 - 2.0 * near) : Math.min(1.0, d));
                     double f = Math.max(Math.max(0.0, d + push) / Math.min(r[e], safe), d / safe);
                     if (f >= 1.0) continue;
@@ -508,14 +498,13 @@ final class CityGroundPlan {
         keep = k;
     }
 
-    /** Grown ground's edge: level with it out to a lobe margin, then a course lower every EDGE_RUN blocks, no box outline. */
+    /** Only the new ground gets an edge, since the lift meets the floor by itself. It drops one block every EDGE_RUN blocks. */
     private void edge(Terrain t, boolean[] W, Field lobe) {
         int n = nx * nz, F = floor;
         int[] off = { 1, -1, nx, -nx };
         boolean[] has = new boolean[n], src = new boolean[n];
         for (int c = 0; c < n; c++) {
             has[c] = hasTop(c);
-            // The lift meets the floor itself, so only the grown apron lays an edge, from its own top.
             src[c] = W[c] && has[c];
         }
         double[] d = edt(src, nx, nz);
@@ -580,7 +569,7 @@ final class CityGroundPlan {
             top[c] = src[c] ? lvl[c] : consider[c] ? g[c] : Integer.MIN_VALUE;
             if (consider[c] && h[c] != Integer.MIN_VALUE && h[c] > g[c] && h[c] - g[c] <= STEP) top[c] = h[c];
         }
-        // Never more than a course between neighbours: the low side is lifted, by at most STEP over its own ground.
+        // neighbours may differ by one block at most, so the low side is lifted, but by no more than STEP over its own ground
         boolean changed = true;
         while (changed) {
             changed = false;
@@ -599,7 +588,7 @@ final class CityGroundPlan {
         }
         boolean[] fill = new boolean[n];
         for (int c = 0; c < n; c++) fill[c] = consider[c] && top[c] > g[c];
-        // A cap: no more than a course over grown ground that stays, nor over natural ground beyond the drop it already had.
+        // a fill may stand one block over the ground beside it, or as high as a natural drop that was already there
         int[] cap = new int[n], nat = new int[n];
         java.util.Arrays.fill(cap, Integer.MAX_VALUE);
         java.util.Arrays.fill(nat, UNSEEN);
@@ -640,7 +629,6 @@ final class CityGroundPlan {
             top[c] = Math.min(top[c], Math.min(cap[c], g[c] + rim - 1));
             fill[c] = top[c] > g[c];
         }
-        // past the first ring a partial fill at a drop's foot sinks, and a sunk column still caps its neighbours
         changed = true;
         while (changed) {
             changed = false;
@@ -745,7 +733,6 @@ final class CityGroundPlan {
         }
     }
 
-    /** Separable Gaussian, edges mirrored the way scipy's reflect mode mirrors them. */
     static double[] blur(double[] a, int nx, int nz, double sigma) {
         int r = (int) (4.0 * sigma + 0.5);
         double[] w = new double[2 * r + 1];

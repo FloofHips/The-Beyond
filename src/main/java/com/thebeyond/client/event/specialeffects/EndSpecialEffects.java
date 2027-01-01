@@ -45,7 +45,7 @@ public class EndSpecialEffects extends DimensionSpecialEffects {
     private static final int SKY_GRADIENT_LAYERS = 16;
     private static final float SKY_RADIUS = 100.0F;
 
-    /** Small enough that every crack corner stays inside the far plane, even at the lowest render distance. */
+    // every corner of a crack has to stay inside the far plane, even at the lowest render distance
     static final float CRACK_RADIUS = 50.0F;
     static final float CRACK_SIZE_MIN = 1.0F;
     static final float CRACK_SIZE_MAX = 8.0F;
@@ -222,10 +222,10 @@ public class EndSpecialEffects extends DimensionSpecialEffects {
         return color.lerp(new Vec3(0,0,0), 1-effectFog);
     }
 
-    /** shouldCreateWorldFog first, then any boss bar, since Stellarity's /bossbar does not set the fog flag. */
     private static boolean isBossFightActive() {
         var overlay = Minecraft.getInstance().gui.getBossOverlay();
         if (overlay.shouldCreateWorldFog()) return true;
+        // Stellarity's /bossbar does not set the fog flag, so any boss bar counts too
         if (overlay instanceof com.thebeyond.mixin.client.BossHealthOverlayAccessor accessor) {
             return !accessor.the_beyond$getEvents().isEmpty();
         }
@@ -508,7 +508,6 @@ public class EndSpecialEffects extends DimensionSpecialEffects {
         if (level.random.nextInt(500) == 0 && crack.lifeTime < 0.6f) {
             playThunderSound(level, crack.size, 0.1f, 0.05f);
             crack.lifeTime = 1;
-            // Capped: uncapped growth walked the quad's corners back out through the far plane.
             crack.size = Math.min(CRACK_SIZE_MAX, crack.size + CRACK_SIZE_FLASH);
         }
 

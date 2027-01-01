@@ -90,6 +90,7 @@ public class TrinketEntity extends BaubleEntity implements Bucketable, OwnableEn
     public TrinketEntity(final EntityType<? extends Mob> type, final Level level) {
         super(type, level);
         invalidateBoundsCache();
+        this.setPersistenceRequired();
     }
 
     @Override

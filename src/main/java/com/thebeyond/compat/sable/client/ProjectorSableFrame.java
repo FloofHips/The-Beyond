@@ -6,7 +6,6 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.companion.math.JOMLConversion;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.mixinterface.clip_overwrite.ClipContextExtension;
-import dev.ryanhcode.sable.mixinterface.clip_overwrite.LevelPoseProviderExtension;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
@@ -23,7 +22,7 @@ import org.joml.Vector3dc;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Sable only: level.clip there returns plot-local hits, so the ray runs in host space and clips each crossed frame. */
+/** With Sable, level.clip answers in each ship's coordinates, so the ray runs in the world and clips every ship it crosses. */
 public final class ProjectorSableFrame {
     private ProjectorSableFrame() {
     }
@@ -36,7 +35,6 @@ public final class ProjectorSableFrame {
         ProjectorRenderer.intersectingFrames = ProjectorSableFrame::intersectingFrames;
     }
 
-    /** m maps grid coordinates minus the rotation point to camera space, getTransformation includes -camPos. */
     private static ProjectorRenderer.ContraptionFrame contraptionFrame(Level level, BlockPos pos, Vec3 camPos, float partialTick) {
         try {
             return Sable.HELPER.getContaining(level, pos) instanceof ClientSubLevel csl ? frameOf(csl, camPos, partialTick) : null;
@@ -63,7 +61,7 @@ public final class ProjectorSableFrame {
     }
 
     private static ProjectorRenderer.ContraptionFrame frameOf(ClientSubLevel csl, Vec3 camPos, float partialTick) {
-        csl.renderPose(partialTick);  // fills the interpolated-pose cache, keep it
+        csl.renderPose(partialTick);
         Vector3dc rp = csl.renderPose().rotationPoint();
         Matrix4f m = csl.getRenderData().getTransformation(camPos.x, camPos.y, camPos.z, new Matrix4f());
         Matrix4f minv = new Matrix4f(m).invert();
@@ -85,20 +83,11 @@ public final class ProjectorSableFrame {
             if (dist < 1.0e-4) {
                 return 1.0;
             }
-            Vec3 dir = rel.scale(1.0 / dist);
-            Vec3 from = eye;
-            for (int i = 0; i < 5; i++) {
-                BlockHitResult hit = rawClip(level, from, p);
-                if (hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(self)) {
-                    return 1.0;
-                }
-                if (ProjectorRenderer.isLightTransmitting(level.getBlockState(hit.getBlockPos()))) {
-                    from = hit.getLocation().add(dir.scale(1.0e-3));
-                    continue;
-                }
-                return hit.getLocation().distanceTo(eye) < dist - 0.06 ? 0.0 : 1.0; // 0.06 = ProjectorRenderer.OCC_EPS
+            BlockHitResult hit = rawClip(level, new ProjectorRenderer.LightRay(eye, p));
+            if (hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(self)) {
+                return 1.0;
             }
-            return 1.0;
+            return hit.getLocation().distanceTo(eye) < dist - 0.06 ? 0.0 : 1.0;
         } catch (Throwable t) {
             return 1.0;
         }
@@ -106,12 +95,12 @@ public final class ProjectorSableFrame {
 
     private static double clipAcrossFrames(Level level, BlockPos pos, Vec3 eye, Vec3 forward, double maxThrow) {
         try {
-            // Raw matrix transform, not projectOutOfSubLevel: this works past the plot edge.
+            // projectOutOfSubLevel fails past the edge of the plot, so the pose is applied by hand
             SubLevel own = Sable.HELPER.getContaining(level, pos);
             Vec3 eyeHost;
             Vec3 endHost;
             if (own != null) {
-                Pose3dc pose = poseOf(level, own);
+                Pose3dc pose = poseOf(own);
                 eyeHost = JOMLConversion.toMojang(pose.transformPosition(JOMLConversion.toJOML(eye)));
                 endHost = JOMLConversion.toMojang(pose.transformPosition(JOMLConversion.toJOML(eye.add(forward.scale(maxThrow)))));
             } else {
@@ -119,7 +108,7 @@ public final class ProjectorSableFrame {
                 endHost = eye.add(forward.scale(maxThrow));
             }
 
-            double best = -1.0; // sentinel: nothing hit
+            double best = -1.0;
 
             BlockHitResult hostHit = rawClip(level, eyeHost, endHost);
             if (hostHit.getType() != HitResult.Type.MISS) {
@@ -128,7 +117,7 @@ public final class ProjectorSableFrame {
 
             BoundingBox3d bounds = new BoundingBox3d(eyeHost, endHost);
             for (SubLevel sub : Sable.HELPER.getAllIntersecting(level, bounds)) {
-                Pose3dc pose = poseOf(level, sub);
+                Pose3dc pose = poseOf(sub);
                 Vec3 fromL = JOMLConversion.toMojang(pose.transformPositionInverse(JOMLConversion.toJOML(eyeHost)));
                 Vec3 toL = JOMLConversion.toMojang(pose.transformPositionInverse(JOMLConversion.toJOML(endHost)));
                 if (Sable.HELPER.getContaining(level, fromL) != sub) {
@@ -136,7 +125,7 @@ public final class ProjectorSableFrame {
                 }
                 BlockHitResult subHit = rawClip(sub.getLevel(), fromL, toL);
                 if (subHit.getType() != HitResult.Type.MISS) {
-                    double d = subHit.getLocation().distanceTo(fromL); // rigid pose: plot-local distance == visible distance
+                    double d = subHit.getLocation().distanceTo(fromL); // ships never stretch, so this is the visible distance
                     if (best < 0.0 || d < best) {
                         best = d;
                     }
@@ -148,16 +137,15 @@ public final class ProjectorSableFrame {
         }
     }
 
-    private static Pose3dc poseOf(Level level, SubLevel sub) {
-        if (level instanceof LevelPoseProviderExtension ext) {
-            return ext.sable$getPose(sub);
-        }
-        return sub.logicalPose();
+    private static Pose3dc poseOf(SubLevel sub) {
+        return ((ClientSubLevel) sub).renderPose();
     }
 
-    /** {@code doNotProject} makes Sable's overwritten clip skip recursion and clip raw single-frame blocks. */
     private static BlockHitResult rawClip(Level level, Vec3 from, Vec3 to) {
-        ClipContext ctx = new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty());
+        return rawClip(level, new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+    }
+
+    private static BlockHitResult rawClip(Level level, ClipContext ctx) {
         ((ClipContextExtension) ctx).sable$setDoNotProject(true);
         return level.clip(ctx);
     }
