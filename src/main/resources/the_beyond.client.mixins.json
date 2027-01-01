@@ -16,6 +16,8 @@
     "ItemRendererMixin",
     "LevelRendererPhotoHideMixin",
     "LevelRendererFabulousDepthMixin",
+    "LevelRendererLayersMixin",
+    "MinecraftLayersMixin",
     "MinecraftMainTargetAccessor",
     "RenderBuffersCaptureMixin",
     "ResourceOrTagArgumentMixin",

@@ -96,7 +96,7 @@ public final class BeyondStructureCarver {
     static final double DT3_WARP_AMP = 2.0;
     static final int DT3_CAP = DT3_REACH + (int) Math.ceil(DT3_WARP_AMP) + 1;
 
-    /** INVARIANT: {@code 0 <= FACE_ROUGH < DT3_REACH}. */
+    /** Keep {@code 0 <= FACE_ROUGH < DT3_REACH}. */
     static final double FACE_ROUGH_FREQ = 0.045;
     static final int FACE_ROUGH = 3;
 
@@ -210,7 +210,7 @@ public final class BeyondStructureCarver {
                 int vo = y < lo[k] ? lo[k] - y : (y > hi[k] ? y - hi[k] : 0);
                 if (dxz[k] == 0 && vo == 0) { occupied = true; break; }
                 if (baseFloor == null || (baseFloor[k] != Integer.MIN_VALUE && hi[k] <= baseFloor[k])) {
-                    // cap: a roof the island grew over, shell: a bunker whose roof is the ground and has nothing above
+                    // cap is a roof the island grew over, and shell is a bunker whose roof is the ground with nothing above
                     boolean cap   = (buriedAbove[k] && (base == null || !base[k]) && dxz[k] <= CEIL_LAT && y > hi[k]
                             && (y - hi[k]) <= CARVE_CEIL_REACH - CEIL_SLOPE * dxz[k]);
                     boolean shell = (dxz[k] <= SUBSURF_KEEP_REACH && y <= hi[k]);
@@ -425,7 +425,7 @@ public final class BeyondStructureCarver {
         double hi = n.getValue(x * SPAN_GROW_FREQ_HI - 5119.0, y * SPAN_GROW_VFREQ_HI, z * SPAN_GROW_FREQ_HI + 3733.0);
         double v = SPAN_GROW_GAIN * (0.55 * lo + 0.45 * hi);
         if (v < -1.0) v = -1.0; else if (v > 1.0) v = 1.0;
-        // Must reach 0: with a floor of 1 every thin face takes the same collar and the outline is a bigger rectangle.
+        // Must reach 0, because with a floor of 1 every thin face takes the same collar and the outline is a bigger rectangle.
         int g = (int) Math.round(SPAN_GROW_MAX * 0.5 * (1.0 + v));
         return g < 0 ? 0 : (g > SPAN_GROW_MAX ? SPAN_GROW_MAX : g);
     }
@@ -524,7 +524,7 @@ public final class BeyondStructureCarver {
     }
 
     static final boolean DISTRIBUTED_LIP = false;
-    /** How far under a base floor its courtyard may be completed: the measured deficit, shallow enough not to read as a slab. */
+    /** How far under a base floor its courtyard may be completed. It is the measured gap, too shallow to read as a slab. */
     static final int DECK_FILL_REACH = 2;
     static final int BEARD_LAT_REACH = 5;
     static final int PLATFORM_COVER = 5;
@@ -539,7 +539,7 @@ public final class BeyondStructureCarver {
     static final int ENVELOPE_DOWN = 6;
     static final double ENVELOPE_ROUGH = 0.35;
 
-    /** An ellipsoidal fill, not a lift: lifted ground over a roof floats on an air slit, and a box reads as a box. */
+    /** An ellipsoidal fill, not a lift, because lifted ground over a roof floats on an air slit, and a box reads as a box. */
     public static double the_beyond$envelopeBeardDelta(int lo, int hi, double dist, int y, double rough) {
         if (y > hi) return 0.0;
         int dv = y < lo ? lo - y : 0;
@@ -569,7 +569,7 @@ public final class BeyondStructureCarver {
         return natTop != Integer.MIN_VALUE && lipTop != Integer.MIN_VALUE && y > natTop && y <= lipTop;
     }
 
-    /** The {@code floorY} clamp is load-bearing: {@code colLo} tapers per-column, so an uncapped target buries the building. */
+    /** Never drop the {@code floorY} clamp. {@code colLo} tapers per column, so an uncapped target buries the building. */
     public static double the_beyond$baseBeardDelta(int natTop, int anchorColLo, int anchorColHi, int floorY, int dxz, int y) {
         if (natTop == Integer.MIN_VALUE || dxz > BEARD_LAT_REACH) return 0.0;
         if (floorY != Integer.MIN_VALUE && y >= floorY) return 0.0;
@@ -715,7 +715,7 @@ public final class BeyondStructureCarver {
             if (mask == null) {
                 mask = the_beyond$buildMask(start, seated, distributed, layerDistributed, profile.flushTolerance(),
                         profile.connectDetached());
-                // Before publishing: the far scan reads cached masks, and carveOnly false would add an END_STONE foundation.
+                // Set before publishing, since the far scan reads cached masks and a false carveOnly adds END_STONE foundations.
                 mask.carveOnly = BeyondForeignStructureProfiles.isEmbedded(key);
                 mask.hugTerrain = BeyondForeignStructureProfiles.isHugTerrain(key);
                 mask.basePedestal = the_beyond$pedestal(profile, key, structReg, start);
@@ -829,7 +829,7 @@ public final class BeyondStructureCarver {
         ChunkPos cp = chunk.getPos();
         TerrainSnapshot snap = new TerrainSnapshot(yLo, yHi, cp.getMinBlockX(), cp.getMinBlockZ());
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        // Every column: a body hanging past the carve reach is still attached, and holes would read it as debris.
+        // Reads every column, because a body hanging past the carve reach is still attached and holes would read it as debris.
         for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
             for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
                 for (int y = yLo; y <= yHi; y++) {
@@ -874,7 +874,8 @@ public final class BeyondStructureCarver {
                         int cx = BlockPos.getX(c), czz = BlockPos.getZ(c);
                         if (cx < bx || cx >= bx + 16 || czz < bz || czz >= bz + 16) continue;
                         if (the_beyond$courtyardFill(masks, cx, BlockPos.getY(c), czz)) continue;
-                        chunk.setBlockState(probe.set(cx, BlockPos.getY(c), czz), air, false);
+                        if (FloaterStones.isStone(level, probe.set(cx, BlockPos.getY(c), czz))) continue;
+                        chunk.setBlockState(probe, air, false);
                         dropped++;
                     }
                 }
@@ -886,7 +887,7 @@ public final class BeyondStructureCarver {
         return dropped;
     }
 
-    /** Removes speckle on a carved face: a block held by two rock neighbours at most. Radius one spares the island's meanders. */
+    /** Removes speckle on a carved face, a block held by two rock neighbours at most. Radius one spares the island's meanders. */
     private int the_beyond$degrain(WorldGenLevel level, ChunkAccess chunk, List<CarveMask> masks,
             TerrainSnapshot snap, int yLo, int yHi) {
         final ChunkPos cp = chunk.getPos();
@@ -937,7 +938,8 @@ public final class BeyondStructureCarver {
                             BeyondEndChunkGenerator.initColumnScratch(x, z, (float) Math.sqrt((double) x * x + (double) z * z), scratch);
                             sampled = true;
                         }
-                        if (BeyondEndChunkGenerator.isSolidTerrainScratch(y, scratch)) warts.add(BlockPos.asLong(x, y, z));
+                        if (BeyondEndChunkGenerator.isSolidTerrainScratch(y, scratch)
+                                && !FloaterStones.isStone(level, p.set(x, y, z))) warts.add(BlockPos.asLong(x, y, z));
                         continue;
                     }
                     BlockState fill = openAbove ? (cover != null ? cover : bulk) : (bulk != null ? bulk : cover);
@@ -1074,7 +1076,7 @@ public final class BeyondStructureCarver {
             for (StructureStart start : the_beyond$maskCache.keySet()) {
                 if (start == null || !start.isValid()) continue;
                 if (!start.getBoundingBox().intersects(area)) continue;
-                // Keyed by structure and start chunk: a reloaded start is a new object and the stale one would place twice.
+                // Keyed by structure and start chunk, since a reloaded start is a new object and the stale one would place twice.
                 boolean referenced = false;
                 for (StructureStart s : sm.startsForStructure(sp, start.getStructure())) {
                     if (s.getChunkPos().equals(start.getChunkPos())) { referenced = true; break; }
@@ -1184,7 +1186,7 @@ public final class BeyondStructureCarver {
             pieceIdx++;
             pieceBoxList.add(piece.getBoundingBox());
             if (!(piece instanceof PoolElementStructurePiece pe)) {
-                // Air included: a room's floor is often its column's only solid, so solids alone would bury the room.
+                // Air counts too, because a room's floor is often its column's only solid and solids alone would bury the room.
                 int tsHits = -1;
                 if (piece instanceof TemplateStructurePiece tsp) {
                     tsHits = the_beyond$rasterizeTemplate(tsp.template(), tsp.placeSettings(), tsp.templatePosition(),
@@ -1236,7 +1238,7 @@ public final class BeyondStructureCarver {
                 }
             }
             if (!TERRAIN_MATCHING_IS_RIGID && el.getProjection() != StructureTemplatePool.Projection.RIGID) {
-                // TERRAIN_MATCHING re-projects per column when placed: snap to the topmost natural or it carves a phantom slab.
+                // TERRAIN_MATCHING re-projects per column when placed, so snap to the topmost natural or it cuts a phantom slab.
                 StructureTemplate tt = null;
                 String tmLoc = "?";
                 if (tm != null && el instanceof SinglePoolElement spe) {
@@ -1746,7 +1748,7 @@ public final class BeyondStructureCarver {
                 if (anchor < 0) break;
                 tried[anchor] = true;
                 double gap = the_beyond$boxGap(boxes.get(i), boxes.get(anchor));
-                // The nearest piece decides: once in reach the piece is jointed and a corridor would trench it.
+                // The nearest piece decides, since once in reach the piece is jointed and a corridor would trench it.
                 if (gap < CORRIDOR_MIN_DETACH) break;
                 why[0] = null;
                 int c = the_beyond$carveRun(boxes.get(i), boxes.get(anchor), occ, cLo, cHi, w, d, gy, oX, oZ, i, gap, corr, why);
@@ -1774,7 +1776,7 @@ public final class BeyondStructureCarver {
             why[0] = "piece#" + idx + " zero-length run: the anchor is stacked on it, not beside it";
             return 0;
         }
-        // The detached piece's own section, untapered: the gap reads as the volume the ship left behind.
+        // The detached piece's own section, untapered, so that the gap reads as the volume the ship left behind.
         boolean alongZ = Math.abs(az - bz) >= Math.abs(ax - bx);
         int halfW = Math.max(CORRIDOR_HALF_WIDTH,
                 ((alongZ ? det.getXSpan() : det.getZSpan()) - 1) / 2);
@@ -1873,7 +1875,7 @@ public final class BeyondStructureCarver {
             && b.maxZ() >= cp.getMinBlockZ() - r && b.minZ() <= cp.getMaxBlockZ() + r;
     }
 
-    /** GUARD band: carve removes a subset of it, so it stays a superset and nothing floats. */
+    /** The guard band always covers all that the carve removes, so that nothing is left floating. */
     public static int the_beyond$carveOutsideDist(List<CarveMask> masks, int x, int y, int z) {
         return the_beyond$outsideDist(masks, x, y, z, false);
     }
@@ -2123,7 +2125,7 @@ public final class BeyondStructureCarver {
             boolean rockBelow;
             { int run = 0; for (int yy = y - 1; run < FOUNDATION_MIN_RUN; yy--) { if (!BeyondEndChunkGenerator.isSolidTerrainScratch(yy, s)) break; run++; } rockBelow = run >= FOUNDATION_MIN_RUN; }
             int rb = Integer.MIN_VALUE, rt = Integer.MAX_VALUE;
-            // A floater column reads only the run's top: the rounds stay off, and the bubble spares an island under its hull.
+            // A floater column reads only the run's top, so the rounds stay off and the bubble spares an island under its hull.
             if ((anyDist || anyFloat) && natRunAt(y, s)) {
                 if (!anyFloat && y - runBot < RIM_SCAN) rb = runBot;
                 if (runTop - y < RIM_SCAN) rt = runTop;
@@ -2183,7 +2185,7 @@ public final class BeyondStructureCarver {
                         && globalZ >= mask.baseBox.minZ() && globalZ <= mask.baseBox.maxZ()) {
                     int keepLo = Math.min(mask.pedLoY, mask.groundFloor() - GROUND_KEEP);
                     if (keepLo < pedLoY) pedLoY = keepLo;
-                    // Up to the column's own sole: one standing a course higher keeps the island's rock right under it.
+                    // Up to the column's own sole, so that one standing a course higher keeps the island's rock right under it.
                     int sole = mask.soleAt(globalX, globalZ);
                     int keepHi = (sole != Integer.MIN_VALUE ? sole : mask.groundFloor()) - 1;
                     if (keepHi > pedHiY) pedHiY = keepHi;
@@ -2239,7 +2241,7 @@ public final class BeyondStructureCarver {
                     int deck = mask.baseBox.minY();
                     if (deck < deckY) deckY = deck;
                 }
-                // Outside the branch chain: a seated foundation must not take the deck from an arch or a filled bay of the yard.
+                // Outside the branch chain, so a seated foundation never takes the deck from an arch or a filled bay of the yard.
                 if (mask.basePedestal && !mask.carveOnly && mask.baseBox != null
                         && globalX >= mask.baseBox.minX() && globalX <= mask.baseBox.maxX()
                         && globalZ >= mask.baseBox.minZ() && globalZ <= mask.baseBox.maxZ()
@@ -2261,7 +2263,7 @@ public final class BeyondStructureCarver {
             cb.fly[k] = cb.mask[k] != null && cb.mask[k].floating;
             cb.hug[k] = cb.mask[k] != null && cb.mask[k].hugTerrain;
         }
-        // Gathered before the no-carve exit: a planned column is laid even with no piece in reach.
+        // Gathered before the no-carve exit, because a planned column is laid even with no piece in reach.
         int nPlan = 0;
         int[] planLo = null, planHi = null, planSole = null;
         boolean[] planRamp = null;

@@ -48,6 +48,7 @@ public class BeyondTags {
     public static final TagKey<Structure> NO_BASE_PEDESTAL = createStructure("no_base_pedestal");
     public static final TagKey<Structure> KNEE = createStructure("knee");
     public static final TagKey<Structure> NO_KNEE = createStructure("no_knee");
+    public static final TagKey<Structure> FLOATS_BESIDE_ISLANDS = createStructure("floats_beside_islands");
 
     public static final TagKey<Biome> IS_FOGGY = createBiome("is_foggy");
     public static final TagKey<Biome> IS_EXTRA_FOGGY = createBiome("is_extra_foggy");

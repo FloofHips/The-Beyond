@@ -26,7 +26,7 @@ public class ProjectorMenu extends AbstractContainerMenu {
     private final BlockPos blockPos;
 
     public ProjectorMenu(int containerId, Inventory playerInventory, FriendlyByteBuf extraData) {
-        this(containerId, playerInventory, extraData.readBlockPos());
+        this(containerId, playerInventory, extraData == null ? BlockPos.ZERO : extraData.readBlockPos());
     }
 
     private ProjectorMenu(int containerId, Inventory playerInventory, BlockPos pos) {
@@ -119,7 +119,6 @@ public class ProjectorMenu extends AbstractContainerMenu {
                     return ItemStack.EMPTY;
                 }
             } else {
-                // Pre-check acceptance to bail before moveItemStackTo's own mayPlace gate.
                 if (!ProjectorAcceptance.accepts(moving) || !this.moveItemStackTo(moving, 0, PROJECTOR_SLOTS, false)) {
                     return ItemStack.EMPTY;
                 }

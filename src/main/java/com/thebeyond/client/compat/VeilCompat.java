@@ -14,7 +14,7 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Veil binds its own screen framebuffer for main_target draws while its lights need it, offscreen renders step around that. */
+/** While its lights are on, Veil swaps the framebuffer of main_target draws, so captures turn that off or hand it their own. */
 public final class VeilCompat {
     private static boolean resolved;
     private static boolean usable;
@@ -75,7 +75,7 @@ public final class VeilCompat {
                 MethodType.methodType(void.class, fbo));
         unbind = lookup.findStatic(fbo, "unbind", MethodType.methodType(void.class));
         cullingFrustum = lookup.findStatic(system, "getCullingFrustum", MethodType.methodType(frustum));
-        drawLights = lookup.findStatic(system, "drawLights", MethodType.methodType(boolean.class, ProfilerFiller.class, frustum));
+        drawLights = findDrawLights(lookup, system, MethodType.methodType(boolean.class, ProfilerFiller.class, frustum));
         compositeLights = lookup.findStatic(system, "compositeLights", MethodType.methodType(void.class, ProfilerFiller.class));
         perspective = perspectiveRenderer.getDeclaredField("renderingPerspective");
         perspective.setAccessible(true);
@@ -84,7 +84,16 @@ public final class VeilCompat {
         perspectiveId = (AtomicInteger) id.get(null);
     }
 
-    /** Call around offscreen draws inside renderLevel and pass the result to {@link #resumeBuffers}. */
+    private static MethodHandle findDrawLights(MethodHandles.Lookup lookup, Class<?> system, MethodType type)
+            throws ReflectiveOperationException {
+        try {
+            return lookup.findStatic(system, "drawLights", type);
+        } catch (NoSuchMethodException e) {
+            MethodHandle scattering = lookup.findStatic(system, "drawLights", type.appendParameterTypes(boolean.class));
+            return MethodHandles.insertArguments(scattering, 2, true);
+        }
+    }
+
     public static boolean suspendBuffers() {
         if (!usable()) {
             return false;
@@ -132,7 +141,7 @@ public final class VeilCompat {
                 }
                 setWrapper.invoke(target, drawFbo);
                 wrapped = true;
-                // Sodium's section marks are per perspective id, a reused id would cull every section as already drawn
+                // under Sodium, Veil marks the sections it has drawn with this id, so a reused id would cull all of them
                 perspectiveId.incrementAndGet();
                 perspective.setBoolean(null, true);
             }

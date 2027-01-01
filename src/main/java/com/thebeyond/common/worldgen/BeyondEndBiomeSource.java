@@ -1,6 +1,7 @@
 package com.thebeyond.common.worldgen;
 
 import com.thebeyond.api.worldgen.BeyondBiomeRegistration;
+import com.thebeyond.api.worldgen.BeyondClearings;
 import com.thebeyond.api.worldgen.BeyondEndBiomeSourceApi;
 import com.thebeyond.api.worldgen.BeyondMacroRegions;
 import com.thebeyond.api.worldgen.BeyondTerrainState;
@@ -10,6 +11,7 @@ import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.*;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.thebeyond.TheBeyond;
+import com.thebeyond.common.registry.BeyondBiomes;
 import com.thebeyond.common.registry.BeyondTags;
 import com.thebeyond.internal.worldgen.BeyondTerrainStateInternal;
 import com.thebeyond.util.VoronoiNoise;
@@ -128,7 +130,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
 
     public static final int DEFAULT_FARLANDS_Z_BOUNDARY = -10000;
 
-    // Mutable: End-biome auto-discovery may inject additional biomes at server start.
+    // Mutable, since the End biome discovery may add biomes at server start.
     private final List<Holder<Biome>> taintedEndBiomeList;
     private final List<Holder<Biome>> farlandsBiomeList;
     private final Optional<Integer> farlandsZBoundary;
@@ -137,6 +139,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
     private final List<Holder<Biome>> innerVoidBiomeList;
     private final List<Holder<Biome>> landRateVoidBiomeList;
     private final Holder<Biome> centerBiome;
+    private final Holder<Biome> clearingBiome;
     private final Holder<Biome> bottomBiome;
     private final Optional<Holder<Biome>> farlandsBottomBiome;
     private volatile Holder<Biome> activeBottom;
@@ -194,6 +197,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
                 .add(bottomBiome)
                 .addAll(farlandsBottomBiome.stream().toList())
                 .build();
+        this.clearingBiome = allBiomes.stream().filter(h -> h.is(BeyondBiomes.TRUE_VOID)).findFirst().orElse(null);
 
         // Published here (not lazily) so misconfigured terrain_params fail at world-load, not mid-generation.
         BeyondEndChunkGenerator.activeTerrainParams = terrainParams;
@@ -276,7 +280,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
 
         float distanceFromO = (float) Math.sqrt((double) blockX * blockX + (double) blockZ * blockZ);
 
-        // centerBiome first: BiomeFilter runs at y = min_y, and bottomBiome there would reject every ring spike
+        // centerBiome comes first, since BiomeFilter runs at y = min_y and bottomBiome there would reject every ring spike
         if (distanceFromO <= 116)
             return centerBiome;
 
@@ -297,6 +301,8 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         boolean isVoid = BeyondEndChunkGenerator.getTerrainDensityKept(blockX, blockY, blockZ) < 0.01f;
 
         if (isVoid) {
+            Holder<Biome> cleared = clearedBiome(blockX, blockY, blockZ);
+            if (cleared != null) return cleared;
             // the_void stays in a band above the_paths so deep dimensions are not mostly void
             List<Holder<Biome>> voidPool = blockY < dimMinY + 32
                     ? outerVoidBiomeList
@@ -309,6 +315,11 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
 
         // solid columns only, so a macro region never smears onto void columns near the_paths floor
         return landBiome(blockX, blockY, blockZ);
+    }
+
+    private Holder<Biome> clearedBiome(int blockX, int blockY, int blockZ) {
+        if (clearingBiome == null || !BeyondClearings.isClear(blockX, blockY, blockZ)) return null;
+        return isDisabled(clearingBiome) ? null : clearingBiome;
     }
 
     private Holder<Biome> landBiome(int blockX, int blockY, int blockZ) {
@@ -411,7 +422,7 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         Map<List<Holder<Biome>>, PoolMask> masks = new IdentityHashMap<>();
         for (List<Holder<Biome>> pool : List.of(taintedEndBiomeList, farlandsBiomeList, outerVoidBiomeList,
                 outerVoidBiomeListNoTheVoid, innerVoidBiomeList)) {
-            // a land-rate biome also listed in the outer void pool gives its slots back, its share comes from its own draw
+            // a land-rate biome also listed in the outer void pool gives its slots back, since its share comes from its own draw
             boolean outerVoid = pool == outerVoidBiomeList || pool == outerVoidBiomeListNoTheVoid;
             boolean[] off = new boolean[pool.size()];
             int[] enabled = new int[pool.size()];
@@ -458,6 +469,8 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
     /** Voronoi-cell biome of the tainted pool ignoring air and solid, for Isleweaver's 3D-cell feature filter. */
     @Override
     public Holder<Biome> voronoiCellBiomeIgnoringDensity(int blockX, int blockY, int blockZ) {
+        Holder<Biome> cleared = clearedBiome(blockX, blockY, blockZ);
+        if (cleared != null) return cleared;
         Holder<Biome> reefMacro = BeyondMacroRegions.queryAt(blockX, blockZ);
         if (reefMacro != null) return reefMacro;
         if (taintedEndBiomeList.isEmpty()) return centerBiome;

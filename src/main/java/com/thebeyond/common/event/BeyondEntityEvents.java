@@ -11,9 +11,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityEvent;
@@ -29,8 +31,21 @@ public class BeyondEntityEvents {
 
     @SubscribeEvent
     public static void onChorusFruitTeleport(EntityTeleportEvent.ChorusFruit event) {
+        if (sinksInAuroracite(event)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onEndermanTeleport(EntityTeleportEvent.EnderEntity event) {
+        if (!(event.getEntity() instanceof EnderMan enderman)) return;
+
+        BlockPos target = BlockPos.containing(event.getTargetX(), event.getTargetY(), event.getTargetZ());
+        boolean insideFloor = enderman.level().getBlockState(target).is(BeyondBlocks.AURORACITE.get());
+        if (insideFloor || sinksInAuroracite(event)) event.setCanceled(true);
+    }
+
+    private static boolean sinksInAuroracite(EntityTeleportEvent event) {
         Entity entity = event.getEntity();
-        if (AuroraciteBlock.canEntityWalkOn(entity)) return;
+        if (AuroraciteBlock.canEntityWalkOn(entity)) return false;
 
         Level level = entity.level();
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(
@@ -39,14 +54,10 @@ public class BeyondEntityEvents {
 
         while (cursor.getY() > min) {
             BlockState below = level.getBlockState(cursor.below());
-            if (below.blocksMotion()) {
-                if (below.is(BeyondBlocks.AURORACITE.get())) {
-                    event.setCanceled(true);
-                }
-                return;
-            }
+            if (below.blocksMotion()) return below.is(BeyondBlocks.AURORACITE.get());
             cursor.move(0, -1, 0);
         }
+        return false;
     }
 
     /** A deafened mob acquires the player only through its FOV cone, via setTarget and StartAttacking (not the Warden). */
@@ -69,12 +80,11 @@ public class BeyondEntityEvents {
         }
     }
 
-    /** Every 10 ticks a deaf mob drops a player out of its cone or sight, unless it senses vibration, is immune or was hit. */
     @SubscribeEvent
     public static void onEntityTick(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof Mob mob)) return;
         if (mob.level().isClientSide) return;
-        Deafening.tickStartle(mob);  // after the AI so the stare wins over look goals, O(1) without a startle
+        Deafening.tickStartle(mob);  // after the AI, so the stare wins over the look goals
         if (mob.tickCount % 10 != 0) return;
         if (!(mob.getTarget() instanceof Player player)) return;
         if (!BeyondConfig.DEAFENING_DISENGAGE.get()) return;

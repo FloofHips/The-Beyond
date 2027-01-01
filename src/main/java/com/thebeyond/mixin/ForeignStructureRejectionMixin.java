@@ -1,5 +1,6 @@
 package com.thebeyond.mixin;
 
+import com.thebeyond.api.worldgen.BeyondClearings;
 import com.thebeyond.api.worldgen.BeyondForeignStructureProfiles;
 import com.thebeyond.api.worldgen.BeyondTerrainState;
 import com.thebeyond.api.worldgen.StructureIntegrationProfile;
@@ -36,13 +37,20 @@ public abstract class ForeignStructureRejectionMixin {
             if (!BeyondTerrainState.isActive()) return;
             if (!(context.chunkGenerator() instanceof BeyondEndChunkGenerator beg)) return;
 
+            BlockPos pos = result.get().position();
+            // the auroracite floor under a clearing keeps its own structures
+            if (pos.getY() >= BeyondTerrainState.getDimMinY() + 10
+                    && BeyondClearings.isClear(pos.getX(), pos.getY(), pos.getZ())) {
+                cir.setReturnValue(Optional.empty());
+                return;
+            }
+
             var registry = context.registryAccess().registryOrThrow(Registries.STRUCTURE);
             ResourceLocation key = registry.getKey((Structure) (Object) this);
             if (key == null) return;
             String ns = key.getNamespace();
             if ("the_beyond".equals(ns) || "minecraft".equals(ns)) return;  // those own their own placement
 
-            BlockPos pos = result.get().position();
             double d2 = (double) pos.getX() * pos.getX() + (double) pos.getZ() * pos.getZ();
             // Inside the far-field edge there's no valid pancake terrain, so no foreign structure belongs there.
             if (d2 < FAR_FIELD_SQ) {
@@ -76,7 +84,6 @@ public abstract class ForeignStructureRejectionMixin {
             };
             BeyondGenDiagnostics.countDecision(key.toString(), "R", (reject ? "REJECT_" : "ACCEPT_") + profile.anchor(),
                     context.chunkPos().toLong());
-            // One-shot logs so an in-game run confirms the mixin is deciding, without per-call spam.
             if (reject) {
                 if (!com.thebeyond.common.worldgen.BeyondGenDiagnostics.loggedReject) {
                     com.thebeyond.common.worldgen.BeyondGenDiagnostics.loggedReject = true;
@@ -90,7 +97,7 @@ public abstract class ForeignStructureRejectionMixin {
                         "[Beyond] foreign structure accepted (fits): {} at {} anchor={}", key, pos, profile.anchor());
             }
         } catch (Throwable t) {
-            // Never break worldgen: leave vanilla's result untouched, but log once so a silent fail-open is visible.
+            // A failure here must not break worldgen, so vanilla's result stays and one line goes to the log.
             if (!com.thebeyond.common.worldgen.BeyondGenDiagnostics.loggedError) {
                 com.thebeyond.common.worldgen.BeyondGenDiagnostics.loggedError = true;
                 com.thebeyond.TheBeyond.LOGGER.warn(

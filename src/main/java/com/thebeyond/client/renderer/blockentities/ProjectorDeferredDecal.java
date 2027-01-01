@@ -16,16 +16,17 @@ import com.thebeyond.common.registry.BeyondShaders;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.neoforged.neoforge.client.GlStateBackup;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 import java.util.List;
 
-/** Deferred screen-space decal: reconstructs each opaque pixel's world pos and tests it against the projector depth map. */
+/** Painted at the end of the level over whatever wrote depth, so liquids and particles catch the picture as a wall does. */
 public final class ProjectorDeferredDecal {
-    private static final float BIAS = 0.0015f;  // z-fight floor, the shader's texel-scaled term does the real work
-    private static final float TEXEL = 1.0f / ProjectorDepthMap.BASE_RES; // PCF tap spacing
+    private static final float BIAS = 0.0015f;
+    private static final float TEXEL = 1.0f / ProjectorDepthMap.BASE_RES;
 
     private static TextureTarget sceneDepthCopy;
     private static boolean fabulousSnapshot;
@@ -33,13 +34,12 @@ public final class ProjectorDeferredDecal {
     private ProjectorDeferredDecal() {
     }
 
-    /** Fabulous keeps each layer's depth in its own target and main loses them at the composite, so merge them first. */
+    /** The translucent layer starts as a copy of main's depth, so it already holds the opaque blocks and the entities. */
     public static void snapshotFabulousDepth(LevelRenderer lr) {
         RenderTarget translucent = lr.getTranslucentTarget();
         if (translucent == null || ProjectorBlockEntity.LOADED.isEmpty() || !ProjectorRenderer.deferredAvailable()) {
             return;
         }
-        // the translucent target starts as a copy of main's depth, so it already holds opaques and entities
         ensureSceneDepth(translucent, translucent.width, translucent.height);
         sceneDepthCopy.copyDepthFrom(translucent);
         fabulousSnapshot = true;
@@ -48,6 +48,8 @@ public final class ProjectorDeferredDecal {
             return;
         }
         ShaderInstance prevShader = RenderSystem.getShader();
+        GlStateBackup found = new GlStateBackup();
+        RenderSystem.backupGlState(found);
         sceneDepthCopy.bindWrite(true);
         RenderSystem.colorMask(false, false, false, false);
         RenderSystem.disableBlend();
@@ -67,15 +69,12 @@ public final class ProjectorDeferredDecal {
             }
         } finally {
             RenderSystem.setShaderTexture(0, 0);
-            RenderSystem.depthFunc(GL11.GL_LEQUAL);
-            RenderSystem.colorMask(true, true, true, true);
-            RenderSystem.enableCull();
+            RenderSystem.restoreGlState(found);
             RenderSystem.setShader(() -> prevShader);
             Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
         }
     }
 
-    /** postFinal under an Iris pack: the main target holds the final image and full depth, so the hand cutoff applies. */
     public static void draw(Matrix4f projIn, Matrix4f viewIn, boolean postFinal) {
         boolean snapshot = fabulousSnapshot;
         fabulousSnapshot = false;
@@ -102,7 +101,6 @@ public final class ProjectorDeferredDecal {
             return;
         }
 
-        // the decal reads this copy while the cone draws into main, so it never reads what it writes
         if (!snapshot || sceneDepthCopy.width != w || sceneDepthCopy.height != h) {
             ensureSceneDepth(main, w, h);
             sceneDepthCopy.copyDepthFrom(main);
@@ -116,7 +114,7 @@ public final class ProjectorDeferredDecal {
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
         RenderSystem.depthMask(false);
-        RenderSystem.disableDepthTest();   // depth test happens per-pixel in-shader (cone compare vs projector map)
+        RenderSystem.disableDepthTest();
         RenderSystem.setShader(() -> shader);
 
         try {
@@ -141,7 +139,7 @@ public final class ProjectorDeferredDecal {
                 drawProjectorSlots(shader, be, postFinal);
             }
         } finally {
-            // units 1 and 2 are the lightmap and overlay in vanilla entity shaders, so clear them
+            // units 1 and 2 are the overlay and lightmap in vanilla entity shaders, so clear them
             RenderSystem.setShaderTexture(1, 0);
             RenderSystem.setShaderTexture(2, 0);
             RenderSystem.setShaderTexture(3, 0);
@@ -187,7 +185,7 @@ public final class ProjectorDeferredDecal {
         }
         if (sceneDepthCopy == null) {
             sceneDepthCopy = new TextureTarget(w, h, true, Minecraft.ON_OSX);
-            sceneDepthCopy.setFilterMode(GL11.GL_NEAREST); // NEAREST: no depth interpolation across silhouettes
+            sceneDepthCopy.setFilterMode(GL11.GL_NEAREST);
         } else if (sceneDepthCopy.width != w || sceneDepthCopy.height != h) {
             sceneDepthCopy.resize(w, h, Minecraft.ON_OSX);
             sceneDepthCopy.setFilterMode(GL11.GL_NEAREST);
