@@ -19,12 +19,11 @@ public class RefugeMenu extends AbstractContainerMenu {
     private final ContainerData refugeData;
     private final BlockPos blockPos;
 
-    // client-side constructor, called by IMenuTypeExtension with the extra data
     public RefugeMenu(int containerId, Inventory playerInventory, FriendlyByteBuf extraData) {
-        this(containerId, playerInventory, new SimpleContainerData(1), ContainerLevelAccess.NULL, extraData.readBlockPos());
+        this(containerId, playerInventory, new SimpleContainerData(1), ContainerLevelAccess.NULL,
+                extraData == null ? BlockPos.ZERO : extraData.readBlockPos());
     }
 
-    // Server-side constructor
     public RefugeMenu(int containerId, Inventory playerInventory, ContainerData refugeData, ContainerLevelAccess access) {
         this(containerId, playerInventory, refugeData, access, access.evaluate((level, pos) -> pos).orElse(BlockPos.ZERO));
     }

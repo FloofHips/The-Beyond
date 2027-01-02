@@ -8,6 +8,7 @@ import com.thebeyond.common.entity.EnadrakeEntity;
 import com.thebeyond.common.registry.BeyondBlocks;
 import com.thebeyond.common.registry.BeyondEntityTypes;
 import com.thebeyond.common.registry.BeyondTags;
+import com.thebeyond.common.worldgen.FloaterStones;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.MobSpawnType;
@@ -30,6 +31,7 @@ public class EnadrakeVillageFeature extends Feature<NoneFeatureConfiguration> {
     public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> featurePlaceContext) {
         WorldGenLevel level = featurePlaceContext.level();
         BlockPos origin = featurePlaceContext.origin();
+        if (FloaterStones.isStone(level, origin.below())) return false;
 
         int radius = level.getRandom().nextInt( 2,6);
         int houseCount = level.getRandom().nextInt(radius, radius*2);

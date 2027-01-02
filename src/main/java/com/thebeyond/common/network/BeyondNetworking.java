@@ -56,12 +56,10 @@ import static com.thebeyond.common.block.BellowBlock.*;
 
 public class BeyondNetworking {
 
-    // Unsynchronized: touched on server thread only.
     private static final int SNAPSHOT_REQ_WINDOW_TICKS = 20;
     private static final int SNAPSHOT_REQ_MAX_PER_WINDOW = 64;
-    private static final Map<UUID, long[]> SNAPSHOT_REQ_WINDOW = new HashMap<>(); // uuid -> [windowStart, count]
+    private static final Map<UUID, long[]> SNAPSHOT_REQ_WINDOW = new HashMap<>();
 
-    // (8 blocks)^2, the shared reach gate for the projector and Refuge interactions.
     private static final double INTERACT_REACH_SQ = 64.0;
 
     public static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
@@ -214,7 +212,6 @@ public class BeyondNetworking {
         });
     }
 
-    /** ejectAt == null routes the snapshot back to the player. */
     private static void handleCameraShoot(CameraShootPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             ServerPlayer player = (ServerPlayer) context.player();
@@ -256,7 +253,7 @@ public class BeyondNetworking {
     private static ProjectorBlockEntity projectorInReach(IPayloadContext context, BlockPos pos) {
         ServerPlayer player = (ServerPlayer) context.player();
         ServerLevel level = player.serverLevel();
-        if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > INTERACT_REACH_SQ) {
+        if (player.isSpectator() || player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > INTERACT_REACH_SQ) {
             return null;
         }
         return level.getBlockEntity(pos) instanceof ProjectorBlockEntity be ? be : null;
@@ -279,7 +276,6 @@ public class BeyondNetworking {
         withProjector(context, payload.pos(), be -> be.stepCarousel(payload.delta()));
     }
 
-    /** Cache the gated structures so the client can gate /locate. */
     private static void handleGatedStructuresClient(GatedStructuresSyncPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> HiddenContentFilter.setClientGatedStructures(payload.gated()));
     }
@@ -290,7 +286,7 @@ public class BeyondNetworking {
             ServerLevel level = player.serverLevel();
             BlockPos pos = payload.pos();
 
-            if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > INTERACT_REACH_SQ) {
+            if (player.isSpectator() || player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > INTERACT_REACH_SQ) {
                 return;
             }
 
@@ -326,14 +322,12 @@ public class BeyondNetworking {
         });
     }
 
-    /** Apply a awareness sync to the local player and refresh JEI. */
     private static void handleAwarenessSyncClient(PlayerAwarenessSyncPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             Player player = context.player();
             if (player == null) return;
             PlayerAwareness pk = player.getData(BeyondAttachments.PLAYER_AWARENESS);
             if (payload.replace()) {
-                // copy first: revoke() mutates the backing set we'd be iterating
                 for (ResourceLocation existing : new HashSet<>(pk.all())) {
                     pk.revoke(existing);
                 }
@@ -387,7 +381,6 @@ public class BeyondNetworking {
                 BlockCameraCapture.request(payload.requestId(), payload.eye(), payload.forward()));
     }
 
-    /** Server thread only: mutates the unsynchronized window map. */
     private static boolean allowSnapshotRequest(ServerPlayer player) {
         long now = player.serverLevel().getGameTime();
         long[] w = SNAPSHOT_REQ_WINDOW.computeIfAbsent(player.getUUID(), k -> new long[]{now, 0});

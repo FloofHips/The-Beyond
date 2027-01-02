@@ -16,6 +16,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -551,7 +552,7 @@ public class RefugeBlockEntity extends BlockEntity implements MenuProvider {
             }
         }
 
-        // Sub-level pull: mirrors EnadrakeBuildRefugeGoal canUse() gate.
+        // no enadrake finds a refuge on a ship by itself, so there the refuge takes the item from one nearby
         if (!state.getValue(RefugeBlock.POWERED) && be.tickCounter % 20 == 0) {
             Vec3 visible = com.thebeyond.api.compat.BeyondCompatHooks.visibleOnly(level, pos);
             if (visible != null) {
@@ -676,7 +677,6 @@ public class RefugeBlockEntity extends BlockEntity implements MenuProvider {
         reapplyIfRelocated();
     }
 
-    /** Re-runs addRefuge after relocation, probing the center chunk so a counter applied in an earlier session is skipped. */
     private void reapplyIfRelocated() {
         if (level == null || level.isClientSide) return;
         if (currentMode < 0 || currentMode > 3) return;
@@ -735,5 +735,10 @@ public class RefugeBlockEntity extends BlockEntity implements MenuProvider {
     @Override
     public @Nullable AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
         return new RefugeMenu(containerId, inventory, this.dataAccess, ContainerLevelAccess.create(this.level, this.getBlockPos()));
+    }
+
+    @Override
+    public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
+        buffer.writeBlockPos(this.getBlockPos());
     }
 }

@@ -12,6 +12,7 @@ import com.thebeyond.common.item.components.Components;
 import com.thebeyond.common.registry.BeyondComponents;
 import com.thebeyond.common.registry.BeyondRenderTypes;
 import com.thebeyond.common.registry.BeyondShaders;
+import com.thebeyond.compat.offgrid.OffgridCompat;
 import com.thebeyond.client.renderer.ItemIconTextures;
 import com.thebeyond.TheBeyond;
 import net.minecraft.client.Minecraft;
@@ -27,14 +28,19 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import java.util.*;
 
@@ -46,9 +52,7 @@ import net.minecraft.util.RandomSource;
 import net.neoforged.neoforge.common.Tags;
 import net.minecraft.world.level.block.TransparentBlock;
 
-/** The image lands on the first surface the lens ray hits, scaled by throw distance, also inside Sable sub-levels. */
 public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEntity> {
-    /** Null off the Sable path. */
     public static volatile ProjectorClipFn subLevelClip;
 
     @FunctionalInterface
@@ -56,16 +60,13 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         double clip(Level level, BlockPos pos, Vec3 eye, Vec3 forward, double maxThrow);
     }
 
-    /** Sable's raw cross-frame clip, since Sable rewrites level.clip to project rays between frames, null for plain clip. */
     public static volatile ProjectorOccFn meshOcc;
 
-    /** Returns 1.0 = visible, 0.0 = occluded. */
     @FunctionalInterface
     public interface ProjectorOccFn {
         double occ(Level level, Vec3 eye, Vec3 p, BlockPos self);
     }
 
-    /** Is the projector at {@code pos} on a contraption this frame? Host-frame projectors keep the deferred path. */
     public static volatile ProjectorOnContraptionFn onContraption;
 
     @FunctionalInterface
@@ -73,7 +74,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         boolean test(Level level, BlockPos pos);
     }
 
-    /** The contraption's camera-relative transform for the per-pixel depth capture, null on the base path. */
     public static volatile ProjectorContraptionFrameFn contraptionFrame;
 
     @FunctionalInterface
@@ -81,11 +81,9 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         ContraptionFrame resolve(Level level, BlockPos pos, Vec3 camPos, float partialTick);
     }
 
-    /** m maps grid coordinates minus the rotation point to camera-relative space, minv is its inverse. */
     public record ContraptionFrame(Matrix4f m, Matrix4f minv, double rpx, double rpy, double rpz) {
     }
 
-    /** Frames of contraptions crossing a world box, so a host projector captures them as occluders, null on the base path. */
     public static volatile ProjectorIntersectingFramesFn intersectingFrames;
 
     @FunctionalInterface
@@ -103,26 +101,26 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
     private static final int DRAW_DEFERRED = 1, DRAW_NO_ITEMS = 2, DRAW_UNLIT = 3, DRAW_NO_SURFACE = 4, DRAW_NO_SLOTS = 5,
             DRAW_NO_TEXTURE = 6, DRAW_OK = 7, DIAG_DRAW_CAP = 12;
 
-    static final double MAX_THROW = 16.0;  // beam reach in blocks, shared with the depth-map passes
-    private static final double SURFACE_EPS = 0.003;  // float just off the hit surface
+    static final double MAX_THROW = 16.0;
+    private static final double SURFACE_EPS = 0.003;
     private static final int FULL_BRIGHT = 15728880;
     private static final int CONFORM_GRID = 4;
-    private static final double FLAT_TOL = 0.75;      // corner-distance spread (blocks) under which the surface is "flat"
-    private static final double CREASE_FRAC = 0.35;   // cut a cell whose corners bend off-plane by more than this x its size
-    static final double NEAR_EPS = 0.1;       // near-plane offset so the projective UV denominator stays > 0
+    private static final double FLAT_TOL = 0.75;
+    private static final double CREASE_FRAC = 0.35;
+    static final double NEAR_EPS = 0.1;
     private static final double PLANE_EPS = 1.0e-6;
     static final int MAX_SPAN = 40;
     static final int MAX_FACES = 4096;
+    private static final int MAX_MESH_FACES = 8192;
     private static final double OCC_EPS = 0.06;
     private static final int MAX_SHADOW_CASTERS = 16;
     private static final int MAX_SUB = 8;
-    private static final int OCC_SUB = 4;             // occlusion-ray grid cap (catches thin mid-face occluders)
-    private static final double UV_CELL = 0.035;      // target billboard-UV span per subdivision cell
+    private static final int OCC_SUB = 4;
+    private static final double UV_CELL = 0.035;
 
     public ProjectorRenderer(BlockEntityRendererProvider.Context ctx) {
     }
 
-    /** {@code coneK} is the cone half-spread. */
     record Pinhole(Vec3 eye, Vec3 forward, Vec3 right, Vec3 up, double coneK) {
     }
 
@@ -137,14 +135,12 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return new Pinhole(eye, forward, right, up, BASE_HALF / REF_DIST);
     }
 
-    /** Glass lets the beam through. Not !canOcclude(), since fences and stairs must still block it. */
     public static boolean isLightTransmitting(BlockState st) {
         return st.getBlock() instanceof TransparentBlock
                 || st.is(Tags.Blocks.GLASS_BLOCKS)
                 || st.is(Tags.Blocks.GLASS_PANES);
     }
 
-    /** Grade of the stained glass right in front, else NONE, read with getBlockState since Sable rewrites clip. */
     static ResourceLocation frontGlassGradeId(ProjectorBlockEntity be) {
         Level level = be.getLevel();
         if (level == null) {
@@ -172,7 +168,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return state.getValue(ProjectorBlock.POWERED);
     }
 
-    /** World AABB enclosing the full pinhole cone out to {@link #MAX_THROW}. */
     static AABB coneAABB(Pinhole p) {
         Vec3 fc = p.eye().add(p.forward().scale(MAX_THROW));
         double rk = p.coneK() * MAX_THROW;
@@ -192,14 +187,12 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
-    /** Kill switch for the per-pixel path under a pack, false brings back the BER mesh. */
     private static final boolean PACK_PATH = true;
 
     private static boolean shadersLoaded() {
         return BeyondShaders.getProjectorDist() != null && BeyondShaders.getProjectorDecal() != null;
     }
 
-    /** Global availability of the per-pixel deferred path. Under a pack: modern Iris only. */
     public static boolean deferredAvailable() {
         return shadersLoaded()
                 && (!ShaderCompatLib.isShaderPackActive() || (PACK_PATH && ShaderCompatLib.isIrisProper()));
@@ -221,14 +214,13 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         if (ShaderCompatLib.isShadowPass()) {
             return;
         }
-        // one path paints each projector per frame: the deferred decal when captured this frame, else the BER
         if (deferredAvailable() && ProjectorDepthMap.wasCaptured(be)) {
             diagDraw(be, DRAW_DEFERRED, 0, 0);
             return;
         }
         Level level = be.getLevel();
         if (level == null || level != Minecraft.getInstance().level) {
-            return; // sub-level blocks also live here, at far-away plot coords
+            return;
         }
         BlockState state = be.getBlockState();
         if (!(state.getBlock() instanceof ProjectorBlock)) {
@@ -255,7 +247,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
 
         ProjectorClipFn fn = subLevelClip;
 
-        // lens centre and four corners: similar distances keep one quad, else the image conforms per cell
         double centerDist = clipDist(fn, level, pos, eye, forward);
         double cTL = clipDist(fn, level, pos, eye, coneDir(forward, right, up, -coneK, +coneK));
         double cTR = clipDist(fn, level, pos, eye, coneDir(forward, right, up, +coneK, +coneK));
@@ -278,7 +269,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         }
         boolean flat = allHit && (maxD - minD) < FLAT_TOL;
 
-        // vertices are relative to the block through this pose, so a Sable PoseStack rotates the image with its craft
         PoseStack.Pose pose = poseStack.last();
         double ox = pos.getX(), oy = pos.getY(), oz = pos.getZ();
 
@@ -294,15 +284,22 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         double flatDist = Math.max(0.5, centerDist - SURFACE_EPS);
         Vec3 flatCenter = eye.add(forward.scale(flatDist));
         float flatHalf = BASE_HALF * (float) Mth.clamp(flatDist / REF_DIST, MIN_SCALE, MAX_SCALE);
+        // the wall of a turned ship leans, and the quad leans with it so that no part sinks into the wall
+        Vec3 flatRight = right, flatUp = up;
+        double reach = centerDist / coneDir(forward, right, up, coneK, coneK).dot(forward);
+        double tl = reach / cTL, tr = reach / cTR, bl = reach / cBL, br = reach / cBR;
+        if (flat && Math.abs(tl + br - 2.0) < 1.0e-3 && Math.abs(tr + bl - 2.0) < 1.0e-3) {
+            flatRight = right.add(forward.scale((tl + bl - tr - br) / (4.0 * coneK)));
+            flatUp = up.add(forward.scale((bl + br - tl - tr) / (4.0 * coneK)));
+        }
 
-        // the mesh decal follows stairs and slabs, and an empty mesh falls back to the flat or cone quad
-        List<ClipFace> mesh = buildMeshDecal(level, eye, forward, right, up, coneK);
-        boolean canMesh = !mesh.isEmpty();
+        Faces mesh = KEPT_LIGHT.computeIfAbsent(be, projector -> new KeptLight()).facesOf(be, ph);
+        boolean canMesh = mesh.reached;
         if (DIAG_CONTRAPTION && subLevelClip != null && isOnContraption(be) && DIAG_LOGGED.add(pos)) {
             TheBeyond.LOGGER.info(
                     "[Projector M0] contraption be@{} facing={} filled={} anyHit={} centerDist={} meshFaces={} canMesh={} flat={}",
                     pos, state.getValue(ProjectorBlock.FACING), f, anyHit,
-                    String.format(Locale.ROOT, "%.2f", centerDist), mesh.size(), canMesh, flat);
+                    String.format(Locale.ROOT, "%.2f", centerDist), mesh.count, canMesh, flat);
         }
 
         int unresolved = 0, drawn = 0;
@@ -322,16 +319,16 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
             } else if (flat) {
                 Vec3 quadCenter = flatCenter;
                 if (mode == ProjectorBlockEntity.MODE_MIXUP) {
-                    // each layer moves toward the lens against z-fighting, full images also fan out so stacked photos show
                     quadCenter = quadCenter.subtract(forward.scale(j * LAYER_DEPTH));
                     if (isFull(region)) {
                         double fan = j * LAYER_FAN * flatHalf;
-                        quadCenter = quadCenter.add(right.scale(fan)).add(up.scale(fan));
+                        quadCenter = quadCenter.add(flatRight.scale(fan)).add(flatUp.scale(fan));
                     }
                 }
-                emitRegionQuad(vc, pose, quadCenter, right, up, normal, flatHalf, region, opacity, base.flipV(), ox, oy, oz);
+                emitRegionQuad(vc, pose, quadCenter, flatRight, flatUp, normal, flatHalf, region, opacity, base.flipV(), ox, oy, oz);
             } else {
-                emitConformGrid(vc, pose, eye, forward, right, up, normal, coneK, region,
+                // the rays stay a hair inside the light, since one that grazes the edge of a deck would fold the picture onto it
+                emitConformGrid(vc, pose, eye, forward, right, up, normal, coneK * 0.9999, region,
                         opacity, base.flipV(), layerDepth, fn, level, pos, ox, oy, oz);
             }
             drawn++;
@@ -339,7 +336,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         diagDraw(be, drawn == 0 ? DRAW_NO_TEXTURE : DRAW_OK, f, unresolved);
     }
 
-    /** Logs why a projector draws or not whenever that changes, capped per projector so frame-to-frame flips cannot spam. */
     private static void diagDraw(ProjectorBlockEntity be, int code, int slots, int unresolved) {
         if (!DIAG_DRAW) {
             return;
@@ -377,7 +373,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
             case ProjectorBlockEntity.MODE_MIXUP:
                 return itemRegion;
             case ProjectorBlockEntity.MODE_LINE: {
-                // Square cells in a row, centered vertically -> each keeps the image's aspect.
                 float cell = 1f / f;
                 float u0 = j * cell;
                 float u1 = (j + 1) * cell;
@@ -393,7 +388,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         }
     }
 
-    /** 2x2 row-major quadrants, with 1 to 3 filled slots centred so the picture stays balanced. */
     private static ProjectorTexture.Region quadrantRegion(int j, int f) {
         if (f == 1) {
             return new ProjectorTexture.Region(0.25f, 0.25f, 0.75f, 0.75f);
@@ -404,7 +398,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
                     : new ProjectorTexture.Region(0.5f, 0.25f, 1f, 0.75f);
         }
         if (f == 3) {
-            // Triangle: two on top, one centered below -> no blank corner.
             return switch (j) {
                 case 0 -> new ProjectorTexture.Region(0f, 0f, 0.5f, 0.5f);
                 case 1 -> new ProjectorTexture.Region(0.5f, 0f, 1f, 0.5f);
@@ -418,13 +411,11 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return new ProjectorTexture.Region(u0, v0, u0 + 0.5f, v0 + 0.5f);
     }
 
-    /** White-keyed ARGB whose alpha is {@code opacity} scaled by the global projection opacity. */
     private static int projectorColor(float opacity) {
         int alpha = Mth.clamp((int) (opacity * PROJECTION_OPACITY * 255f), 0, 255);
         return (alpha << 24) | 0x00FFFFFF;
     }
 
-    /** {@code flipV} for icon sources in an FBO (GL origin bottom-left), unlike the top-first snapshot/data-map textures. */
     private static void emitRegionQuad(VertexConsumer vc, PoseStack.Pose pose, Vec3 c, Vec3 r, Vec3 u, Vec3 n,
                                        float half, ProjectorTexture.Region reg, float opacity, boolean flipV, double ox, double oy, double oz) {
         float qu0 = reg.u0(), qu1 = reg.u1();
@@ -443,33 +434,29 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return forward.add(right.scale(su)).add(up.scale(sv)).normalize();
     }
 
-    /** Distance to the first surface along {@code dir}, or -1 on a miss. */
+    public static final class LightRay extends ClipContext {
+        public LightRay(Vec3 from, Vec3 to) {
+            super(from, to, Block.COLLIDER, Fluid.NONE, CollisionContext.empty());
+        }
+
+        @Override
+        public VoxelShape getBlockShape(BlockState state, BlockGetter level, BlockPos pos) {
+            return isLightTransmitting(state) ? Shapes.empty() : super.getBlockShape(state, level, pos);
+        }
+    }
+
     private static double clipDist(ProjectorClipFn fn, Level level, BlockPos pos, Vec3 eye, Vec3 dir) {
         if (fn != null) {
             return fn.clip(level, pos, eye, dir, MAX_THROW);
         }
         try {
-            // COLLIDER, not OUTLINE: decorations have no collider and pass, glass is stepped through to the wall behind
-            Vec3 end = eye.add(dir.scale(MAX_THROW));
-            Vec3 from = eye;
-            for (int i = 0; i < 5; i++) {
-                BlockHitResult hit = level.clip(new ClipContext(from, end,
-                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-                if (hit.getType() == HitResult.Type.MISS) {
-                    return -1.0;
-                }
-                if (!isLightTransmitting(level.getBlockState(hit.getBlockPos()))) {
-                    return hit.getLocation().distanceTo(eye);
-                }
-                from = hit.getLocation().add(dir.scale(1.0e-3));
-            }
-            return -1.0;
+            BlockHitResult hit = level.clip(new LightRay(eye, eye.add(dir.scale(MAX_THROW))));
+            return hit.getType() == HitResult.Type.MISS ? -1.0 : hit.getLocation().distanceTo(eye);
         } catch (RuntimeException e) {
             return -1.0;
         }
     }
 
-    /** Conforms one slot's region to real geometry: an (N+1)^2 grid of cone rays, each cell the quad of its four surface hits. */
     private static void emitConformGrid(VertexConsumer vc, PoseStack.Pose pose, Vec3 eye, Vec3 forward, Vec3 right, Vec3 up,
                                         Vec3 normal, double coneK, ProjectorTexture.Region reg, float opacity, boolean flipV,
                                         double layerDepth, ProjectorClipFn fn, Level level, BlockPos pos,
@@ -479,7 +466,7 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         int stride = n + 1;
         double ru = reg.u1() - reg.u0(), rv = reg.v1() - reg.v0();
 
-        Vec3[] hit = new Vec3[stride * stride]; // null = that ray hit nothing
+        Vec3[] hit = new Vec3[stride * stride];
         for (int gi = 0; gi <= n; gi++) {
             for (int gj = 0; gj <= n; gj++) {
                 double iu = reg.u0() + ru * gi / n;
@@ -506,7 +493,7 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
                     continue;
                 }
                 if (!coplanar(tl, tr, bl, br)) {
-                    continue; // corners bridge a crease/step -> don't stretch across air
+                    continue;
                 }
                 float uL = (float) i / n, uR = (float) (i + 1) / n;
                 float vT = flipV ? 1f - (float) j / n : (float) j / n;
@@ -520,7 +507,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         }
     }
 
-    /** Cell normal flipped to face the lens, def when degenerate. */
     private static Vec3 quadNormal(Vec3 tl, Vec3 tr, Vec3 bl, Vec3 eye, Vec3 def) {
         Vec3 nrm = tr.subtract(tl).cross(bl.subtract(tl));
         double len = nrm.length();
@@ -537,7 +523,7 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         Vec3 nrm = e1.cross(e2);
         double nl = nrm.length();
         if (nl < 1.0e-6) {
-            return true; // degenerate / tiny cell -> keep
+            return true;
         }
         double dev = Math.abs(br.subtract(tl).dot(nrm) / nl);
         double cell = Math.max(e1.length(), e2.length());
@@ -546,32 +532,126 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
 
     private static final Direction[] DIRS = Direction.values();
 
-    /** Inward-facing frustum plane (inside = signed >= 0). */
     record Plane(Vec3 point, Vec3 normal) {
     }
 
-    /** Per-vertex billboard UV is full-cone [0,1], v down. */
-    private record ClipFace(Vec3[] poly, double[] u, double[] v, double[] a, Vec3 normal) {
+    /** One array, since thousands of small objects read back slowly. A corner is x, y, z, u, v and how much light reaches it. */
+    private static final class Faces {
+        private double[] data = new double[4096];
+        private int end;
+        private int count;
+        private boolean reached;
+
+        void add(Vec3 normal, double[] corners) {
+            if (end + 4 + corners.length > data.length) {
+                data = Arrays.copyOf(data, data.length * 2);
+            }
+            data[end] = corners.length;
+            data[end + 1] = normal.x;
+            data[end + 2] = normal.y;
+            data[end + 3] = normal.z;
+            System.arraycopy(corners, 0, data, end + 4, corners.length);
+            end += 4 + corners.length;
+            count++;
+        }
     }
 
-    /** Host world only (no Sable bridge). */
-    private static List<ClipFace> buildMeshDecal(Level level, Vec3 eye, Vec3 forward, Vec3 right, Vec3 up, double coneK) {
-        List<ClipFace> out = new ArrayList<>();
+    private static final Map<ProjectorBlockEntity, KeptLight> KEPT_LIGHT = new WeakHashMap<>();
+
+    /** Shadow rays cost the most, so their answers are kept, in the order the faces ask, until a block in the light changes. */
+    private static final class KeptLight {
+        private final List<Object> seen = new ArrayList<>();
+        private final BitSet shaded = new BitSet();
+        private final Faces faces = new Faces();
+        private int known;
+        private int next;
+        private boolean ready;
+
+        Faces facesOf(ProjectorBlockEntity be, Pinhole ph) {
+            Level level = be.getLevel();
+            if (!sameBlocksAsBefore(level, be.getBlockPos(), be.getBlockState().getValue(ProjectorBlock.FACING), ph.coneK())) {
+                known = 0;
+                ready = false;
+            }
+            gatherShadowCasters(level, coneAABB(ph), ph.eye(), ph.forward());
+            if (!ready || !shadowCasters.isEmpty()) {
+                next = 0;
+                faces.end = 0;
+                faces.count = 0;
+                faces.reached = false;
+                buildMeshDecal(level, ph.eye(), ph.forward(), ph.right(), ph.up(), ph.coneK(), this);
+                ready = shadowCasters.isEmpty();
+            }
+            return faces;
+        }
+
+        private boolean sameBlocksAsBefore(Level level, BlockPos pos, Direction facing, double coneK) {
+            boolean same = true;
+            Direction side = facing.getClockWise();
+            BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+            int i = 0;
+            try {
+                for (int depth = 0; depth < MAX_THROW + 4; depth++) {
+                    int reach = Mth.ceil(coneK * depth) + 2;
+                    for (int across = -reach; across <= reach; across++) {
+                        LevelChunk chunk = level.getChunkAt(at.set(pos).move(facing, depth).move(side, across));
+                        for (int y = pos.getY() - reach; y <= pos.getY() + reach; y++) {
+                            BlockState state = chunk.getBlockState(at.setY(y));
+                            same &= sameAsBefore(i++, state);
+                            if (state.hasBlockEntity() || state.getBlock().hasDynamicShape()) {
+                                // Create's factory gauge changes its shape without changing its state
+                                same &= sameAsBefore(i++, state.getCollisionShape(level, at, CollisionContext.empty()).toAabbs());
+                                same &= sameAsBefore(i++, state.getBlockSupportShape(level, at).toAabbs());
+                            }
+                            Integer placed = OffgridCompat.placedIn(level, at);
+                            if (placed != null) {
+                                same &= sameAsBefore(i++, placed);
+                            }
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                seen.clear();
+                return false;
+            }
+            return same;
+        }
+
+        private boolean sameAsBefore(int i, Object now) {
+            if (i == seen.size()) {
+                seen.add(null);
+            }
+            if (now.equals(seen.get(i))) {
+                return true;
+            }
+            seen.set(i, now);
+            return false;
+        }
+
+        boolean isShaded(Level level, Vec3 eye, Vec3 p, BlockPos self) {
+            if (next == known) {
+                shaded.set(known++, blockOccluded(level, eye, p, self));
+            }
+            return shaded.get(next++);
+        }
+    }
+
+    private static void buildMeshDecal(Level level, Vec3 eye, Vec3 forward, Vec3 right, Vec3 up, double coneK,
+                                       KeptLight kept) {
         Plane[] planes = buildFrustumPlanes(eye, forward, right, up, coneK, MAX_THROW);
         AABB box = coneAABB(new Pinhole(eye, forward, right, up, coneK));
         if (box.maxX - box.minX > MAX_SPAN || box.maxY - box.minY > MAX_SPAN || box.maxZ - box.minZ > MAX_SPAN) {
-            return out;
+            return;
         }
         BlockPos lo = BlockPos.containing(box.minX, box.minY, box.minZ);
         BlockPos hi = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
-        gatherShadowCasters(level, box, eye, forward);
         BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos np = new BlockPos.MutableBlockPos();
         for (int x = lo.getX(); x <= hi.getX(); x++) {
             for (int y = lo.getY(); y <= hi.getY(); y++) {
                 for (int z = lo.getZ(); z <= hi.getZ(); z++) {
-                    if (out.size() >= MAX_FACES) {
-                        return out;
+                    if (kept.faces.count >= MAX_MESH_FACES) {
+                        return;
                     }
                     AABB cell = new AABB(x, y, z, x + 1, y + 1, z + 1);
                     if (aabbOutside(cell, planes)) {
@@ -580,30 +660,30 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
                     mp.set(x, y, z);
                     BlockState st = level.getBlockState(mp);
                     if (st.isAir() || st.canBeReplaced() || isLightTransmitting(st)) {
-                        continue; // pass through air + vegetation/fluids + glass
+                        continue;
                     }
                     for (ModelQuad q : modelQuads(st)) {
                         if (q.cull() >= 0) {
                             Direction cf = Direction.from3DDataValue(q.cull());
                             np.set(x + cf.getStepX(), y + cf.getStepY(), z + cf.getStepZ());
-                            if (level.getBlockState(np).isFaceSturdy(level, np, cf.getOpposite())) {
-                                continue; // face flush against a solid neighbour -> never lit
+                            BlockState front = level.getBlockState(np);
+                            if (front.isFaceSturdy(level, np, cf.getOpposite()) && !isLightTransmitting(front)) {
+                                continue;
                             }
                         }
-                        emitQuad(level, q, x, y, z, eye, forward, right, up, coneK, out);
-                        if (out.size() >= MAX_FACES) {
-                            return out;
+                        emitQuad(level, q, x, y, z, eye, forward, right, up, coneK, kept);
+                        if (kept.faces.count >= MAX_MESH_FACES) {
+                            return;
                         }
                     }
                 }
             }
         }
-        return out;
     }
 
-    /** One baked-model quad -> subdivided cells with smooth per-vertex alpha, so adjacent quads agree on their shared edge. */
-    private static void emitQuad(Level level, ModelQuad mq, int bx, int by, int bz, Vec3 eye, Vec3 forward,
-                                 Vec3 right, Vec3 up, double coneK, List<ClipFace> out) {
+    /** Cuts a quad into small pieces so that the picture does not bend, with an alpha per corner so that their edges match. */
+    private static void emitQuad(Level level, ModelQuad mq, double bx, double by, double bz, Vec3 eye, Vec3 forward,
+                                 Vec3 right, Vec3 up, double coneK, KeptLight kept) {
         float[] m = mq.pos();
         Vec3[] q = {
                 new Vec3(m[0] + bx, m[1] + by, m[2] + bz),
@@ -616,7 +696,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         if (n.dot(center.subtract(eye)) >= -1.0e-6) {
             return;
         }
-        // Drop quads wholly behind the near plane or outside the cone rectangle.
         boolean anyFront = false;
         double uMin = 2, uMax = -1, vMin = 2, vMax = -1;
         for (int i = 0; i < 4; i++) {
@@ -630,14 +709,14 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         if (!anyFront || uMax < -0.05 || uMin > 1.05 || vMax < -0.05 || vMin > 1.05) {
             return;
         }
-        // Subdivide so affine UV approaches the true projective divide and the alpha gradient is smooth.
+        boolean inside = uMax > 1.0e-6 && uMin < 1.0 - 1.0e-6 && vMax > 1.0e-6 && vMin < 1.0 - 1.0e-6;
         double span = Math.max(uMax - uMin, vMax - vMin);
         int sub = (int) Mth.clamp(Math.ceil(span / UV_CELL), 1, MAX_SUB);
         Vec3 e1 = q[1].subtract(q[0]);
         Vec3 e2 = q[3].subtract(q[0]);
         Vec3 warp = q[2].subtract(q[1]).subtract(q[3]).add(q[0]);
-        // Occlusion on a capped grid then interpolated: 4 corner rays would miss a thin mid-face occluder.
-        BlockPos self = new BlockPos(bx, by, bz);
+        // the shadow is measured on a grid of points, since rays from the four corners alone would miss a thin thing between them
+        BlockPos self = BlockPos.containing(bx, by, bz);
         int osub = Math.min(sub, OCC_SUB);
         int ogw = osub + 1;
         double[] occ = new double[ogw * ogw];
@@ -645,44 +724,35 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
             for (int oj = 0; oj <= osub; oj++) {
                 double os = (double) oi / osub, ot = (double) oj / osub;
                 Vec3 op = q[0].add(e1.scale(os)).add(e2.scale(ot)).add(warp.scale(os * ot));
-                occ[oi * ogw + oj] = cornerOcc(level, eye, op, self);
+                boolean shaded = kept.isShaded(level, eye, op, self);
+                kept.faces.reached |= inside && !shaded;
+                occ[oi * ogw + oj] = shaded || entityShadowed(eye, op) ? 0.0 : 1.0;
             }
         }
         int gw = sub + 1;
-        Vec3[] gp = new Vec3[gw * gw];
-        double[] gu = new double[gw * gw];
-        double[] gv = new double[gw * gw];
-        double[] ga = new double[gw * gw];
+        double[][] grid = new double[gw * gw][];
         for (int i = 0; i <= sub; i++) {
             double s = (double) i / sub;
             for (int j = 0; j <= sub; j++) {
                 double t = (double) j / sub;
                 Vec3 p = q[0].add(e1.scale(s)).add(e2.scale(t)).add(warp.scale(s * t));
                 double[] uv = billboardUV(p, eye, forward, right, up, coneK);
-                int idx = i * gw + j;
-                gp[idx] = p;
-                gu[idx] = uv[0];
-                gv[idx] = uv[1];
-                ga[idx] = vertexAlpha(n, p, eye) * sampleOcc(occ, osub, ogw, s, t);
+                double alpha = vertexAlpha(n, p, eye) * sampleOcc(occ, osub, ogw, s, t);
+                grid[i * gw + j] = new double[]{p.x, p.y, p.z, uv[0], uv[1], alpha};
             }
         }
         for (int i = 0; i < sub; i++) {
             for (int j = 0; j < sub; j++) {
-                int i00 = i * gw + j, i10 = (i + 1) * gw + j, i11 = (i + 1) * gw + (j + 1), i01 = i * gw + (j + 1);
-                if (ga[i00] + ga[i10] + ga[i11] + ga[i01] < 0.004) {
-                    continue; // fully transparent cell
+                double[] c00 = grid[i * gw + j], c10 = grid[(i + 1) * gw + j], c11 = grid[(i + 1) * gw + (j + 1)], c01 = grid[i * gw + (j + 1)];
+                if (c00[5] + c10[5] + c11[5] + c01[5] < 0.004) {
+                    continue;
                 }
-                out.add(new ClipFace(
-                        new Vec3[]{gp[i00], gp[i10], gp[i11], gp[i01]},
-                        new double[]{gu[i00], gu[i10], gu[i11], gu[i01]},
-                        new double[]{gv[i00], gv[i10], gv[i11], gv[i01]},
-                        new double[]{ga[i00], ga[i10], ga[i11], ga[i01]},
-                        n));
+                // one cone boundary for every face, so adjacent faces meet at the cone edge without cracks
+                kept.faces.add(n, clip(join(c00, c10, c11, c01), 0.0, 0.0, 1.0, 1.0));
             }
         }
     }
 
-    /** Full strength wherever the light reaches, only edge-on faces get nothing, with no distance fade. */
     private static double vertexAlpha(Vec3 n, Vec3 p, Vec3 eye) {
         Vec3 rel = p.subtract(eye);
         double dist = rel.length();
@@ -705,14 +775,13 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return (1 - ds) * (1 - dt) * a + ds * (1 - dt) * b + ds * dt * c + (1 - ds) * dt * d;
     }
 
-    /** Gathered once per projector per frame. */
     private static final List<AABB> shadowCasters = new ArrayList<>();
 
     private static void gatherShadowCasters(Level level, AABB cone, Vec3 eye, Vec3 forward) {
         shadowCasters.clear();
         for (Entity e : level.getEntities((Entity) null, cone, ent -> !ent.isSpectator())) {
             AABB box = e.getBoundingBox();
-            if (box.getCenter().subtract(eye).dot(forward) > 0.2) { // in front of the lens
+            if (box.getCenter().subtract(eye).dot(forward) > 0.2) {
                 shadowCasters.add(box);
                 if (shadowCasters.size() >= MAX_SHADOW_CASTERS) {
                     return;
@@ -721,18 +790,10 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         }
     }
 
-    /** 1.0 if the lens can see {@code p}, 0.0 if a nearer solid or an entity blocks it. */
-    private static double cornerOcc(Level level, Vec3 eye, Vec3 p, BlockPos self) {
-        if (blockOccluded(level, eye, p, self)) {
-            return 0.0;
-        }
-        return entityShadowed(eye, p) ? 0.0 : 1.0;
-    }
-
     private static boolean blockOccluded(Level level, Vec3 eye, Vec3 p, BlockPos self) {
         ProjectorOccFn fn = meshOcc;
         if (fn != null) {
-            return fn.occ(level, eye, p, self) <= 0.0; // Sable raw clip on contraptions
+            return fn.occ(level, eye, p, self) <= 0.0;
         }
         Vec3 rel = p.subtract(eye);
         double dist = rel.length();
@@ -741,21 +802,12 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         }
         Vec3 dir = rel.scale(1.0 / dist);
         Vec3 end = eye.add(dir.scale(dist + 0.5));
-        Vec3 from = eye;
         try {
-            for (int i = 0; i < 5; i++) {
-                BlockHitResult hit = level.clip(new ClipContext(from, end,
-                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-                if (hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(self)) {
-                    return false; // the quad's own collider must not self-occlude
-                }
-                if (isLightTransmitting(level.getBlockState(hit.getBlockPos()))) {
-                    from = hit.getLocation().add(dir.scale(1.0e-3));
-                    continue;
-                }
-                return hit.getLocation().distanceTo(eye) < dist - OCC_EPS;
+            BlockHitResult hit = level.clip(new LightRay(eye, end));
+            if (hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(self)) {
+                return false;
             }
-            return false;
+            return hit.getLocation().distanceTo(eye) < dist - OCC_EPS;
         } catch (RuntimeException e) {
             return false;
         }
@@ -775,15 +827,14 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return false;
     }
 
-    /** cull is -1 for none or a Direction 3D id, pos holds 12 local-space corner floats. */
     record ModelQuad(int cull, float[] pos, float[] uv, double nx, double ny, double nz) {
     }
 
     private static final Map<BlockState, ModelQuad[]> MODEL_CACHE = new ConcurrentHashMap<>();
 
-    /** Call on resource reload (block models re-bake). */
     public static void clearModelCache() {
         MODEL_CACHE.clear();
+        KEPT_LIGHT.clear();
     }
 
     static ModelQuad[] modelQuads(BlockState state) {
@@ -797,7 +848,7 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         for (int di = -1; di < DIRS.length; di++) {
             Direction face = di < 0 ? null : DIRS[di];
             int cull = face == null ? -1 : face.get3DDataValue();
-            rand.setSeed(42L); // stable per state: CTM/dynamic models vary texture, not geometry
+            rand.setSeed(42L); // a fixed seed will do, since random variants mostly change the texture and not the geometry
             for (BakedQuad bq : model.getQuads(state, face, rand)) {
                 int[] v = bq.getVertices();
                 int stride = v.length / 4;
@@ -820,99 +871,94 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
     }
 
 
-    private static void emitMeshSlot(VertexConsumer vc, PoseStack.Pose pose, List<ClipFace> faces,
+    private static void emitMeshSlot(VertexConsumer vc, PoseStack.Pose pose, Faces faces,
                                      ProjectorTexture.Region reg, float opacity, boolean flipV, double layerDepth,
                                      Vec3 forward, double ox, double oy, double oz) {
         double u0 = reg.u0(), v0 = reg.v0(), u1 = reg.u1(), v1 = reg.v1();
         double du = u1 - u0, dv = v1 - v0;
         boolean fullRegion = u0 == 0.0 && v0 == 0.0 && u1 == 1.0 && v1 == 1.0;
-        for (ClipFace cf : faces) {
-            List<double[]> poly = faceVerts(cf);
-            // one cone boundary for every face, so adjacent faces meet at the cone edge without cracks
-            poly = clipAxis(poly, 3, true, 0.0);
-            poly = clipAxis(poly, 3, false, 1.0);
-            poly = clipAxis(poly, 4, true, 0.0);
-            poly = clipAxis(poly, 4, false, 1.0);
-            if (!fullRegion && poly.size() >= 3) {
-                // then to the slot's spatial sub-rect
-                poly = clipAxis(poly, 3, true, u0);
-                poly = clipAxis(poly, 3, false, u1);
-                poly = clipAxis(poly, 4, true, v0);
-                poly = clipAxis(poly, 4, false, v1);
+        for (int at = 0, size; at < faces.end; at += 4 + size) {
+            size = (int) faces.data[at];
+            double[] poly = faces.data;
+            int first = at + 4, last = first + size - 6;
+            if (!fullRegion) {
+                poly = clip(Arrays.copyOfRange(poly, first, first + size), u0, v0, u1, v1);
+                first = 0;
+                last = poly.length - 6;
             }
-            if (poly.size() < 3) {
+            if (last - first < 12) {
                 continue;
             }
-            Vec3 nrm = cf.normal();
-            // Lift along the face normal, not -forward (which would float upper layers off the block edge).
+            Vec3 nrm = new Vec3(faces.data[at + 1], faces.data[at + 2], faces.data[at + 3]);
+            // Lifted along the normal of the face, since a lift towards the lens would float the upper layers off the block.
             Vec3 lift = nrm.scale(SURFACE_EPS + layerDepth);
-            double[] a = poly.get(0);
-            for (int i = 1; i + 1 < poly.size(); i++) {
-                double[] b = poly.get(i);
-                double[] c = poly.get(i + 1);
-                emitMeshVert(vc, pose, a, u0, v0, du, dv, flipV, opacity, nrm, lift, ox, oy, oz);
-                emitMeshVert(vc, pose, b, u0, v0, du, dv, flipV, opacity, nrm, lift, ox, oy, oz);
-                emitMeshVert(vc, pose, c, u0, v0, du, dv, flipV, opacity, nrm, lift, ox, oy, oz);
-                emitMeshVert(vc, pose, c, u0, v0, du, dv, flipV, opacity, nrm, lift, ox, oy, oz); // degenerate quad (QUADS mode)
+            Vector3f n = pose.transformNormal((float) nrm.x, (float) nrm.y, (float) nrm.z, new Vector3f());
+            for (int i = first + 6; i < last; i += 12) {
+                emitMeshVert(vc, pose, poly, first, u0, v0, du, dv, flipV, opacity, n, lift, ox, oy, oz);
+                emitMeshVert(vc, pose, poly, i, u0, v0, du, dv, flipV, opacity, n, lift, ox, oy, oz);
+                emitMeshVert(vc, pose, poly, i + 6, u0, v0, du, dv, flipV, opacity, n, lift, ox, oy, oz);
+                emitMeshVert(vc, pose, poly, Math.min(i + 12, last), u0, v0, du, dv, flipV, opacity, n, lift, ox, oy, oz);
             }
         }
     }
 
-    private static void emitMeshVert(VertexConsumer vc, PoseStack.Pose pose, double[] vtx,
-                                     double u0, double v0, double du, double dv, boolean flipV, float opacity, Vec3 n,
+    private static void emitMeshVert(VertexConsumer vc, PoseStack.Pose pose, double[] poly, int at,
+                                     double u0, double v0, double du, double dv, boolean flipV, float opacity, Vector3f n,
                                      Vec3 lift, double ox, double oy, double oz) {
-        float texU = (float) ((vtx[3] - u0) / (du == 0.0 ? 1.0 : du));
-        float vReg = (float) ((vtx[4] - v0) / (dv == 0.0 ? 1.0 : dv));
+        float texU = (float) ((poly[at + 3] - u0) / (du == 0.0 ? 1.0 : du));
+        float vReg = (float) ((poly[at + 4] - v0) / (dv == 0.0 ? 1.0 : dv));
         float texV = flipV ? 1f - vReg : vReg;
-        int alpha = Mth.clamp((int) (vtx[5] * opacity * PROJECTION_OPACITY * 255f), 0, 255);
+        int alpha = Mth.clamp((int) (poly[at + 5] * opacity * PROJECTION_OPACITY * 255f), 0, 255);
         int color = (alpha << 24) | 0x00FFFFFF;
-        double x = vtx[0] + lift.x, y = vtx[1] + lift.y, z = vtx[2] + lift.z;
-        vc.addVertex(pose, (float) (x - ox), (float) (y - oy), (float) (z - oz))
-                .setColor(color)
-                .setUv(texU, texV)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(FULL_BRIGHT)
-                .setNormal(pose, (float) n.x, (float) n.y, (float) n.z);
+        double x = poly[at] + lift.x, y = poly[at + 1] + lift.y, z = poly[at + 2] + lift.z;
+        Vector3f p = pose.pose().transformPosition((float) (x - ox), (float) (y - oy), (float) (z - oz), new Vector3f());
+        vc.addVertex(p.x, p.y, p.z, color, texU, texV, OverlayTexture.NO_OVERLAY, FULL_BRIGHT, n.x, n.y, n.z);
     }
 
-    /** {x,y,z,u,v,a} per vertex. */
-    private static List<double[]> faceVerts(ClipFace cf) {
-        Vec3[] p = cf.poly();
-        List<double[]> l = new ArrayList<>(p.length);
-        for (int i = 0; i < p.length; i++) {
-            l.add(new double[]{p[i].x, p[i].y, p[i].z, cf.u()[i], cf.v()[i], cf.a()[i]});
+    private static double[] join(double[]... corners) {
+        double[] poly = new double[corners.length * 6];
+        for (int i = 0; i < corners.length; i++) {
+            System.arraycopy(corners[i], 0, poly, i * 6, 6);
         }
-        return l;
+        return poly;
     }
 
-    /** Sutherland-Hodgman against one image-space edge (comp 3=u, 4=v), interpolating x,y,z,u,v,a. */
-    private static List<double[]> clipAxis(List<double[]> in, int comp, boolean keepGreater, double bound) {
-        if (in.size() < 3) {
+    private static double[] clip(double[] poly, double u0, double v0, double u1, double v1) {
+        poly = clipAxis(poly, 3, true, u0);
+        poly = clipAxis(poly, 3, false, u1);
+        poly = clipAxis(poly, 4, true, v0);
+        return clipAxis(poly, 4, false, v1);
+    }
+
+    private static double[] clipAxis(double[] in, int comp, boolean keepGreater, double bound) {
+        boolean whole = true;
+        for (int a = comp; a < in.length; a += 6) {
+            whole &= keepGreater ? in[a] >= bound : in[a] <= bound;
+        }
+        if (whole || in.length < 18) {
             return in;
         }
-        List<double[]> out = new ArrayList<>(in.size() + 2);
-        for (int i = 0; i < in.size(); i++) {
-            double[] a = in.get(i);
-            double[] b = in.get((i + 1) % in.size());
-            boolean ina = keepGreater ? a[comp] >= bound : a[comp] <= bound;
-            boolean inb = keepGreater ? b[comp] >= bound : b[comp] <= bound;
+        double[] out = new double[in.length * 2];
+        int n = 0;
+        for (int a = 0; a < in.length; a += 6) {
+            int b = (a + 6) % in.length;
+            boolean ina = keepGreater ? in[a + comp] >= bound : in[a + comp] <= bound;
+            boolean inb = keepGreater ? in[b + comp] >= bound : in[b + comp] <= bound;
             if (ina) {
-                out.add(a);
+                System.arraycopy(in, a, out, n, 6);
+                n += 6;
             }
             if (ina != inb) {
-                double denom = b[comp] - a[comp];
-                double t = Math.abs(denom) < 1.0e-12 ? 0.0 : (bound - a[comp]) / denom;
-                double[] ip = new double[6];
+                double denom = in[b + comp] - in[a + comp];
+                double t = Math.abs(denom) < 1.0e-12 ? 0.0 : (bound - in[a + comp]) / denom;
                 for (int k = 0; k < 6; k++) {
-                    ip[k] = a[k] + (b[k] - a[k]) * t;
+                    out[n++] = in[a + k] + (in[b + k] - in[a + k]) * t;
                 }
-                out.add(ip);
             }
         }
-        return out;
+        return Arrays.copyOf(out, n);
     }
 
-    /** Six inward frustum planes: 4 sides, near (offset to keep UV well-conditioned), far. */
     static Plane[] buildFrustumPlanes(Vec3 eye, Vec3 forward, Vec3 right, Vec3 up, double coneK, double maxThrow) {
         Vec3 interior = eye.add(forward);
         return new Plane[]{
@@ -933,7 +979,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return new Plane(eye, n);
     }
 
-    /** Conservative frustum reject via the positive-most corner. */
     static boolean aabbOutside(AABB box, Plane[] planes) {
         for (Plane pl : planes) {
             Vec3 n = pl.normal();
@@ -947,7 +992,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return false;
     }
 
-    /** Projective billboard UV: full cone -> [0,1]^2, v down (matches top-first texture rows). */
     static double[] billboardUV(Vec3 p, Vec3 eye, Vec3 forward, Vec3 right, Vec3 up, double coneK) {
         Vec3 rel = p.subtract(eye);
         double den = rel.dot(forward);
@@ -983,7 +1027,6 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         return true;
     }
 
-    /** The display texture + sub-rect + opacity for a slot, or null if there's nothing (yet) to draw. */
     static Resolved resolveTexture(ItemStack stack, ResourceLocation projectorGradeId) {
         boolean asPhoto = Grades.AS_PHOTO.equals(projectorGradeId);
         Components.SnapshotPixelsComponent px = stack.get(BeyondComponents.SNAPSHOT_PIXELS.get());
@@ -995,9 +1038,9 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
         if (pt != null) {
             return new Resolved(pt.texture(), pt.region(), pt.opacity(), false);
         }
-        // fallback to the live inventory icon, null until its FBO renders, flipped since the FBO is bottom-up
         ResourceLocation gradeId = asPhoto ? Grades.NONE : projectorGradeId;
         ResourceLocation icon = ItemIconTextures.get(stack, gradeId);
+        // the game draws an icon into a texture that starts at the bottom, so the picture has to be flipped
         return icon != null ? new Resolved(icon, ProjectorTexture.Region.FULL, 1f, true) : null;
     }
 
@@ -1011,7 +1054,7 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
 
     @Override
     public boolean shouldRenderOffScreen(ProjectorBlockEntity be) {
-        return true; // the image lands outside the block's own section
+        return true;
     }
 
     @Override

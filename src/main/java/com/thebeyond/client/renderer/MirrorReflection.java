@@ -58,9 +58,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Per-plane mirror reflection: the nearest planes are captured into FBOs and sampled projectively by their faces. */
 public final class MirrorReflection {
-    // a runaway guard only, the visible-face frustum cull in capture() is the real limit
     private static final int MAX_PLANES = 32;
 
     private static final int TINT_R = 202, TINT_G = 222, TINT_B = 234;
@@ -68,29 +66,28 @@ public final class MirrorReflection {
     private static final float ALPHA_FAR = 0.0f;
     private static final int MAX_REFLECTED_ENTITIES = 16;
     private static final int MAX_SUBDIV = 32;
-    private static final float SUBDIV_TARGET_PX = 24.0f;
+    private static final float SUBDIV_TARGET_PX = 24.0f; // each piece distorts the picture a bit, too little to see at this size
 
     private static final float[] LOD_FRACS = {1.0f, 0.5f, 0.25f, 0.125f};
-    private static final double[] LOD_BANDS = {5.0, 6.5, 8.0}; // upper bound (blocks) of fracs 0,1,2
+    private static final double[] LOD_BANDS = {5.0, 6.5, 8.0};
     private static final float RENDER_DIST = 11.0f;
 
     private static final double OCCLUDER_MARGIN = 2.5;
     private static final int MAX_OCCLUDER_BLOCKS = 512;
 
-    private static final int BORDER_DIM = 32;          // max occluder-box side (cells)
+    private static final int BORDER_DIM = 32;
     private static final boolean[] BORDER_OCC = new boolean[BORDER_DIM * BORDER_DIM * BORDER_DIM];
     private static final float BORDER_SHADE = 0.05f;
     private static final int BLOB_TESS = 8;
-    private static final float[] BLOB_AL = new float[(BLOB_TESS + 1) * (BLOB_TESS + 1)]; // reused, render-thread only
+    private static final float[] BLOB_AL = new float[(BLOB_TESS + 1) * (BLOB_TESS + 1)];
     private static final float BLOB_PEAK = 0.27f;
     private static final float BLOB_R_NEAR = 1.4f;
-    private static final float BLOB_R_FAR = 0.7f;      // smaller than near, so the blob grows on approach
+    private static final float BLOB_R_FAR = 0.7f;
     private static final float BLOB_GROW_DIST = 5.0f;
     private static final int MAX_BLOB_FACES = 600;
-    private static final double NEAR_ENTITY = 0.85;  // shade only cells this close to the entity footprint
+    private static final double NEAR_ENTITY = 0.85;
     private static final boolean DEBUG_SHADE = false;
 
-    // the line-of-sight raycast is the costly part of capture, so the selection refreshes every few ticks
     private static final int ENTITY_REFRESH_TICKS = 4;
 
     private static final Vec3[] FACE_NORMALS = new Vec3[6];
@@ -126,7 +123,7 @@ public final class MirrorReflection {
         private PlaneKey key;
         private List<Entity> reflectedCache;
         private long reflectedTick = Long.MIN_VALUE;
-        private PlaneKey reflectedCacheKey;         // the plane the cache was built for (guards slot reuse)
+        private PlaneKey reflectedCacheKey;
 
         private Slot(int index) {
             this.texture = ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "mirror_reflection_" + index);
@@ -183,7 +180,6 @@ public final class MirrorReflection {
         return null;
     }
 
-    /** At AFTER_SOLID_BLOCKS, never in Iris's shadow pass, whose orthographic view breaks the oblique clip (NaN). */
     public static void capture(Matrix4f projIn, Matrix4f viewIn, Camera camera, Frustum frustum, float partialTick) {
         if (ShaderCompatLib.isShadowPass()) {
             return;
@@ -270,14 +266,13 @@ public final class MirrorReflection {
             if (eyePos.subtract(info.point).dot(info.normal) <= 0.0) {
                 continue;
             }
-            // No plane-wide LOS test: per-block occlusion is the depth buffer's job in draw().
             selected.add(e);
         }
         if (selected.isEmpty()) {
             return;
         }
 
-        // Keep each plane on last frame's slot, so an FBO only resizes when its plane crosses a LOD band.
+        // each plane keeps its slot from the last frame, so its picture only changes size when the distance asks for it
         Slot[] assign = new Slot[selected.size()];
         boolean[] taken = new boolean[MAX_PLANES];
         for (int i = 0; i < selected.size(); i++) {
@@ -305,7 +300,6 @@ public final class MirrorReflection {
         Vec3 camPos = camera.getPosition();
         boolean packPath = ShaderCompatLib.isShaderPackActive();
 
-        // without a pack the shader samples gl_FragCoord over ScreenSize, one uniform for all planes
         ShaderInstance mirrorShader = BeyondShaders.getMirror();
         if (mirrorShader != null) {
             mirrorShader.safeGetUniform("ScreenSize").set((float) w, (float) h);
@@ -316,6 +310,7 @@ public final class MirrorReflection {
         mvStack.pushMatrix();
         EntityRenderDispatcher disp = mc.getEntityRenderDispatcher();
         boolean veilSuspended = VeilCompat.suspendBuffers();
+        FabulousLayers.Layers layers = FabulousLayers.hide();
 
         try {
             for (int i = 0; i < selected.size(); i++) {
@@ -327,7 +322,6 @@ public final class MirrorReflection {
                 float frac = lodFracFor(Math.sqrt(info.minDistSq));
                 int fw = Math.max(16, Math.round(w * frac));
                 int fh = Math.max(16, Math.round(h * frac));
-                // Per-plane try/catch so one failing plane invalidates only its own slot, not the whole frame.
                 try {
                     ensureSized(slot, fw, fh, mc);
                     capturePlane(slot, selected.get(i).getKey(), info, packPath, mc, disp,
@@ -338,6 +332,7 @@ public final class MirrorReflection {
                 }
             }
         } finally {
+            FabulousLayers.show(layers);
             VeilCompat.resumeBuffers(veilSuspended);
             mvStack.popMatrix();
             RenderSystem.applyModelViewMatrix();
@@ -359,6 +354,7 @@ public final class MirrorReflection {
         if (slot.target == null) {
             slot.target = new TextureTarget(fw, fh, true, Minecraft.ON_OSX);
             slot.target.setFilterMode(GL11.GL_NEAREST);
+            slot.fboTexture.setId(slot.target.getColorTextureId());
             mc.getTextureManager().register(slot.texture, slot.fboTexture);
         } else if (slot.target.width != fw || slot.target.height != fh) {
             slot.target.resize(fw, fh, Minecraft.ON_OSX);
@@ -380,7 +376,7 @@ public final class MirrorReflection {
         Matrix4f proj = new Matrix4f(projIn);
         Matrix4f modelView = new Matrix4f(viewIn).mul(reflect);
 
-        // clip at the mirror plane or the player smears across every mirror, packs sample the FBO with the unclipped projIn
+        // clip at the mirror plane, or the part of a body that sticks through it would show in front of the mirror
         applyObliqueNearClip(proj, viewIn, n, p0rel);
 
         if (packPath) {
@@ -388,7 +384,6 @@ public final class MirrorReflection {
                     (float) -camPos.x, (float) -camPos.y, (float) -camPos.z);
         }
 
-        // keyed by plane, so a reused slot never serves another plane's stale list
         long nowTick = mc.level.getGameTime();
         if (slot.reflectedCache == null || !key.equals(slot.reflectedCacheKey)
                 || Math.abs(nowTick - slot.reflectedTick) >= ENTITY_REFRESH_TICKS) {
@@ -416,7 +411,7 @@ public final class MirrorReflection {
         setupLevelLighting(mc);
         disp.setRenderShadow(false);
         int held = packPath ? playerHeldLight(mc) : 0;
-        // the reflection flips the winding, so the front face is inverted or culled parts render inside out
+        // the reflection flips the winding, so without this the culled parts would render inside out
         GL11.glFrontFace(GL11.GL_CW);
         try {
             for (Entity e : reflected) {
@@ -443,7 +438,7 @@ public final class MirrorReflection {
             disp.setRenderShadow(true);
         }
 
-        // After the entities: depth-tested (VIEW_OFFSET wins coplanar) but not depth-written.
+        // after the entities, since the shade tests their depth and writes none
         renderOcclusionShade(buf, reflected, info.normal, info.point, camPos, mc);
 
         slot.target.unbindWrite();
@@ -451,7 +446,6 @@ public final class MirrorReflection {
         slot.valid = true;
     }
 
-    /** Depth-only prepass of the blocks in front of the plane, a block behind it would reflect to the wrong side. */
     public static void renderOccluderDepth(MultiBufferSource.BufferSource buf, List<Entity> reflected,
                                            Vec3 camPos, Minecraft mc, Vec3 n, Vec3 p0) {
         if (reflected.isEmpty()) {
@@ -459,7 +453,7 @@ public final class MirrorReflection {
         }
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
-        double dMax = 0.0;  // farthest entity extent along the normal, the slab's outer bound
+        double dMax = 0.0;
         for (Entity e : reflected) {
             AABB b = e.getBoundingBox();
             minX = Math.min(minX, b.minX);
@@ -478,7 +472,7 @@ public final class MirrorReflection {
         boolean modelBased = com.thebeyond.BeyondConfig.MIRROR_OCCLUSION_MODEL_BASED.get();
         BlockPos min = BlockPos.containing(minX - OCCLUDER_MARGIN, minY - OCCLUDER_MARGIN, minZ - OCCLUDER_MARGIN);
         BlockPos max = BlockPos.containing(maxX + OCCLUDER_MARGIN, maxY + OCCLUDER_MARGIN, maxZ + OCCLUDER_MARGIN);
-        // MAX_OCCLUDER_BLOCKS caps rendered blocks, not walked cells, so a huge box bails before betweenClosed
+        // the limit further down only counts the blocks drawn, so a huge box has to leave before the walk over its cells
         if (max.getX() - min.getX() > BORDER_DIM || max.getY() - min.getY() > BORDER_DIM
                 || max.getZ() - min.getZ() > BORDER_DIM) {
             return;
@@ -503,7 +497,7 @@ public final class MirrorReflection {
                 chunkZ = cz;
             }
             BlockState bs = chunk.getBlockState(pos);
-            // Mirrors are noOcclusion but must occlude another plane's reflection, hence the explicit include.
+            // a mirror counts as see-through, but it still has to hide what is behind it in the reflection of another one
             if (!(bs.getBlock() instanceof MirrorBlock) && !bs.canOcclude()) {
                 continue;
             }
@@ -535,7 +529,7 @@ public final class MirrorReflection {
             }
             rendered++;
         }
-        buf.endBatch(); // flush occluder depth before the entities so they depth-test against it
+        buf.endBatch();
     }
 
     private static void addBox(VertexConsumer vc, AABB box, double ox, double oy, double oz) {
@@ -549,7 +543,7 @@ public final class MirrorReflection {
         vc.addVertex(x1, y0, z0); vc.addVertex(x1, y1, z0); vc.addVertex(x1, y1, z1); vc.addVertex(x1, y0, z1);
     }
 
-    /** Local-space quad positions of {@code state}'s model, cached per state (CTM/dynamic models vary texture not geometry). */
+    /** Cached per state, since blocks of the same state mostly differ in their texture and not in their geometry. */
     public static float[] occluderModelQuads(BlockState state) {
         float[] cached = OCCLUDER_MODEL_CACHE.get(state);
         if (cached != null) {
@@ -565,7 +559,7 @@ public final class MirrorReflection {
             rand.setSeed(42L);
             for (net.minecraft.client.renderer.block.model.BakedQuad q : model.getQuads(state, face, rand)) {
                 int[] v = q.getVertices();
-                int stride = v.length / 4;  // ints per vertex, the position is the first 3
+                int stride = v.length / 4;
                 float[] qp = new float[12];
                 for (int k = 0; k < 4; k++) {
                     qp[k * 3] = Float.intBitsToFloat(v[k * stride]);
@@ -605,7 +599,7 @@ public final class MirrorReflection {
         }
     }
 
-    /** Soft dark blob over the coverage-limit corner of each occluder. POSITION_COLOR with no shader, so Iris-safe. */
+    /** Lays a soft dark blob on the blocks next to each body. The shader is a vanilla one because Iris drops ours. */
     public static void renderOcclusionShade(MultiBufferSource.BufferSource buf, List<Entity> reflected,
                                             Vec3 n, Vec3 p0, Vec3 camPos, Minecraft mc) {
         if (reflected.isEmpty()) {
@@ -644,14 +638,14 @@ public final class MirrorReflection {
                     int wx = bx + ix, wy = by + iy, wz = bz + iz;
                     double d = n.x * (wx + 0.5 - p0.x) + n.y * (wy + 0.5 - p0.y) + n.z * (wz + 0.5 - p0.z);
                     if (d <= 0.0 || d >= dMax) {
-                        continue; // outside the body→plane slab
+                        continue;
                     }
                     mp.set(wx, wy, wz);
                     BlockState bs = memo.get(level, mp);
                     if (bs.getBlock() instanceof MirrorBlock || bs.isAir()) {
                         continue;
                     }
-                    // any block with a shape is shaded, even leaves: this is depth cueing, not occlusion
+                    // any block with a shape is shaded, even leaves, since this only gives a hint of depth
                     if (bs.getShape(level, mp).isEmpty()) {
                         continue;
                     }
@@ -673,7 +667,6 @@ public final class MirrorReflection {
                         continue;
                     }
                     int wx = bx + ix, wy = by + iy, wz = bz + iz;
-                    // The nearest reflected entity decides which edge is the coverage limit.
                     Entity ne = null;
                     double best = Double.MAX_VALUE;
                     for (Entity e : reflected) {
@@ -691,7 +684,7 @@ public final class MirrorReflection {
                     double hdx = Math.max(Math.max(eb.minX - hcx, hcx - eb.maxX), 0.0);
                     double hdz = Math.max(Math.max(eb.minZ - hcz, hcz - eb.maxZ), 0.0);
                     if (hdx * hdx + hdz * hdz > NEAR_ENTITY * NEAR_ENTITY) {
-                        continue;  // not near the entity, distant terrain stays unshaded
+                        continue;
                     }
                     double eCy = (eb.minY + eb.maxY) * 0.5, eCx = (eb.minX + eb.maxX) * 0.5, eCz = (eb.minZ + eb.maxZ) * 0.5;
                     mp.set(wx, wy, wz);
@@ -701,7 +694,6 @@ public final class MirrorReflection {
                     float sMinX = wx + (float) sb.minX, sMaxX = wx + (float) sb.maxX;
                     float sMinY = wy + (float) sb.minY, sMaxY = wy + (float) sb.maxY;
                     float sMinZ = wz + (float) sb.minZ, sMaxZ = wz + (float) sb.maxZ;
-                    // Shape-aware open test: air within a cell (above a bottom-slab, below a top-slab) counts as open.
                     boolean topOpen;
                     if (sb.maxY < 1.0 - 1.0e-4) {
                         topOpen = true;
@@ -721,7 +713,6 @@ public final class MirrorReflection {
                     if (!topOpen && !botOpen) {
                         continue;
                     }
-                    // cut on the side facing the entity's visible half when exposed, else the other
                     boolean coverLower = (wy + 0.5) < eCy;
                     boolean cutTop = coverLower ? topOpen : !botOpen;
                     float cornerY = cutTop ? sMaxY : sMinY;
@@ -744,7 +735,6 @@ public final class MirrorReflection {
                     if (!(exNX || exPX || exNZ || exPZ)) {
                         continue;
                     }
-                    // Falloff centred on the entity, shared by every cell picking it, so the blob is one seamless shape.
                     for (AABB a : vs.toAabbs()) {
                         if (blobs >= MAX_BLOB_FACES) {
                             break;
@@ -761,7 +751,6 @@ public final class MirrorReflection {
                         if (exNZ) { blobFace3D(vc, 2, aMinZ, aMinX, aMaxX, aMinY, aMaxY, eCx, cy, eCz, rad, camPos, c); blobs++; }
                         if (exPZ) { blobFace3D(vc, 2, aMaxZ, aMinX, aMaxX, aMinY, aMaxY, eCx, cy, eCz, rad, camPos, c); blobs++; }
                     }
-                    // A passable block (button, torch, plant) shades the surface it's mounted on, not just itself.
                     if (bs.getCollisionShape(level, mp).isEmpty()) {
                         for (Direction sd : Direction.values()) {
                             if (blobs >= MAX_BLOB_FACES) {
@@ -808,7 +797,6 @@ public final class MirrorReflection {
         return (ix * dy + iy) * dz + iz;
     }
 
-    /** Out-of-box is treated as air. */
     private static boolean bcell(int ix, int iy, int iz, int dx, int dy, int dz) {
         if (ix < 0 || iy < 0 || iz < 0 || ix >= dx || iy >= dy || iz >= dz) {
             return false;
@@ -816,7 +804,6 @@ public final class MirrorReflection {
         return BORDER_OCC[borderIdx(ix, iy, iz, dy, dz)];
     }
 
-    /** orient 0 is a horizontal face, 1 an X face, 2 a Z face, and the falloff from the shared centre wraps faces. */
     private static void blobFace3D(VertexConsumer vc, int orient, float fixed,
                                    float a0, float a1, float b0, float b1,
                                    double px, double py, double pz, float r, Vec3 camPos, float c) {
@@ -843,7 +830,7 @@ public final class MirrorReflection {
                 if (a00 + a10 + a11 + a01 < 0.004f) {
                     continue;
                 }
-                if (a00 + a11 > a10 + a01) { // flip the diagonal so the radial gradient has no triangle seam
+                if (a00 + a11 > a10 + a01) { // cut along the other diagonal, or a seam shows in the round shade
                     emit3D(vc, orient, fixed, aB, bA, ox, oy, oz, c, a10);
                     emit3D(vc, orient, fixed, aB, bB, ox, oy, oz, c, a11);
                     emit3D(vc, orient, fixed, aA, bB, ox, oy, oz, c, a01);
@@ -866,7 +853,6 @@ public final class MirrorReflection {
         vc.addVertex(vx - ox, vy - oy, vz - oz).setColor(c, c, c, alpha);
     }
 
-    /** Smootherstep has zero end derivatives, so the coarse gradient shows no Mach bands. */
     private static float smootherstep(float t) {
         return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
     }
@@ -903,7 +889,6 @@ public final class MirrorReflection {
         debugV(vc, x - s, y + s, z, camPos, 1.0f, 0.0f, 1.0f, 0.95f);
     }
 
-    /** Brightest BlockItem light-emission held by the entity, matching how a shader pack derives handheld light. */
     public static int heldLightEmission(Entity e) {
         if (!(e instanceof LivingEntity le)) {
             return 0;
@@ -921,7 +906,6 @@ public final class MirrorReflection {
         return max;
     }
 
-    /** The local player's held light, the only handheld light a shader pack draws. */
     public static int playerHeldLight(Minecraft mc) {
         return mc.player == null ? 0 : heldLightEmission(mc.player);
     }
@@ -935,20 +919,18 @@ public final class MirrorReflection {
         return e.getPosition(partialTick).add(0.0, e.getBbHeight() * 0.5, 0.0);
     }
 
-    /** Line of sight matters: the FBO has no world geometry, so an entity behind a wall would show through. */
+    /** The eyes tell if a body is in front, since feet touch a floor mirror. Sight is checked, since far walls are not drawn. */
     private static List<Entity> collectReflectedEntities(Minecraft mc, PlaneInfo info, float partialTick) {
         double r = RENDER_DIST;
         AABB box = new AABB(info.point.x - r, info.point.y - r, info.point.z - r,
                 info.point.x + r, info.point.y + r, info.point.z + r);
         List<Entity> front = new ArrayList<>();
         for (Entity e : mc.level.getEntities((Entity) null, box, ent -> !ent.isSpectator() && MirrorBlock.showsInImages(ent))) {
-            // Eye, not feet: a body on a floor mirror sits exactly on the plane (dot == 0) and would be excluded.
             if (e.getEyePosition(partialTick).subtract(info.point).dot(info.normal) <= 0.0) {
                 continue;
             }
             front.add(e);
         }
-        // players first so items can't crowd them out of the small cap, a check budget bounds the cost of occluded crowds
         front.sort(Comparator.<Entity>comparingInt(MirrorReflection::reflectionPriority)
                 .thenComparingDouble(e -> e.distanceToSqr(info.point.x, info.point.y, info.point.z)));
 
@@ -969,21 +951,20 @@ public final class MirrorReflection {
         return 2;
     }
 
-    /** Samples several heights, not just the eye, so a block covering one part (e.g. the head) doesn't cull the whole body. */
     private static boolean hasAnyLineOfSight(Entity e, PlaneInfo info, float partialTick) {
         double ex = Mth.lerp(partialTick, e.xOld, e.getX());
         double ey = Mth.lerp(partialTick, e.yOld, e.getY());
         double ez = Mth.lerp(partialTick, e.zOld, e.getZ());
         double h = e.getBbHeight();
-        // a point at the mirror's own height, the perpendicular foot alone would cull short bodies below it
         Vec3 surface = info.point.add(info.normal.scale(0.1));
         for (double f : new double[]{0.1, 0.4, 0.7, 1.0}) {
             Vec3 from = new Vec3(ex, ey + h * f, ez);
             double dd = from.subtract(info.point).dot(info.normal);
             if (dd <= 0.0) {
-                continue; // behind the plane
+                continue;
             }
             Vec3 foot = from.subtract(info.normal.scale(dd)).add(info.normal.scale(0.1));
+            // a step in front of the wall can block a short body's straight path, so the mirror's own face counts too
             if (hasLineOfSight(e, from, foot) || hasLineOfSight(e, from, surface)) {
                 return true;
             }
@@ -991,7 +972,7 @@ public final class MirrorReflection {
         return false;
     }
 
-    /** A voxel walk instead of clip(), which other mods wrap, and mirrors count as transparent. */
+    /** Walks block by block since other mods change clip(), and gives up on a long way since a ship's entity can be far off. */
     private static boolean hasLineOfSight(Entity e, Vec3 eye, Vec3 target) {
         var level = e.level();
         double dx = target.x - eye.x, dy = target.y - eye.y, dz = target.z - eye.z;
@@ -999,7 +980,6 @@ public final class MirrorReflection {
         if (dist < 1.0e-4) {
             return true;
         }
-        // an entity that changed frame this tick has xOld a grid away, so do not march millions of steps
         if (dist > RENDER_DIST * 2.0) {
             return false;
         }
@@ -1008,7 +988,6 @@ public final class MirrorReflection {
         BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
         long lastEnc = Long.MIN_VALUE;
         int steps = (int) Math.ceil(dist / 0.5);
-        // The local chunk var is an L1 that skips the LOS_CHUNK_CACHE map lookup while the ray stays in one chunk.
         net.minecraft.world.level.chunk.LevelChunk chunk = null;
         int chunkX = Integer.MIN_VALUE, chunkZ = Integer.MIN_VALUE;
         for (int i = 0; i <= steps; i++) {
@@ -1035,7 +1014,7 @@ public final class MirrorReflection {
                 continue;
             }
             if (st.canOcclude() && st.isCollisionShapeFullBlock(level, mp)) {
-                return false;  // only a full opaque cube culls, the depth occluder covers partial blocks
+                return false;  // only a full opaque cube culls, since the depth occluder covers partial blocks near the body
             }
         }
         return true;
@@ -1046,7 +1025,6 @@ public final class MirrorReflection {
         return Mth.lerp(t, ALPHA_NEAR, ALPHA_FAR);
     }
 
-    /** RenderLevelStageEvent at AFTER_TRANSLUCENT_BLOCKS: draws each captured face over the pearl block. */
     public static void draw(Camera camera, PoseStack poseStack, float partialTick) {
         if (ShaderCompatLib.isShadowPass()) {
             return;
@@ -1091,7 +1069,7 @@ public final class MirrorReflection {
 
                 if (slot.packPath()) {
                     VertexConsumer vc = buf.getBuffer(BeyondRenderTypes.mirrorPack(slot.texture()));
-                    // The pack relights this face over the lit FBO, so it takes the light in front of it.
+                    // under a pack this face is lit once more, so it takes the light of the block in front of it
                     int ambient = LevelRenderer.getLightColor(mc.level, bp.relative(facing));
                     Matrix4f vp = slot.sampleVP();
                     int n = chooseSubdiv(vp, bp, corners, rt.width, rt.height);
@@ -1117,9 +1095,8 @@ public final class MirrorReflection {
         buf.endBatch();
     }
 
-    private static final Vector4f SCRATCH_V4 = new Vector4f(); // render-thread only, set then read within one call
+    private static final Vector4f SCRATCH_V4 = new Vector4f();
 
-    /** Grid resolution keeping each sub-quad ~{@link #SUBDIV_TARGET_PX}px so affine UVs stay ≈ projective. */
     private static int chooseSubdiv(Matrix4f vp, BlockPos bp, float[][] corners, int sw, int sh) {
         float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
         for (float[] c : corners) {
@@ -1162,7 +1139,6 @@ public final class MirrorReflection {
     }
 
 
-    // Only ever needed at the one inset below, and the caller never writes into it, so build the six once.
     private static final float FACE_INSET = 0.002f;
     private static final float[][][] FACE_QUADS = new float[6][][];
 
@@ -1179,7 +1155,7 @@ public final class MirrorReflection {
             case EAST -> new float[][]{{1 + e, 0, 0}, {1 + e, 0, 1}, {1 + e, 1, 1}, {1 + e, 1, 0}};
             case UP -> new float[][]{{0, 1 + e, 0}, {1, 1 + e, 0}, {1, 1 + e, 1}, {0, 1 + e, 1}};
             case DOWN -> new float[][]{{0, -e, 1}, {1, -e, 1}, {1, -e, 0}, {0, -e, 0}};
-            default -> new float[][]{{1, 0, -e}, {0, 0, -e}, {0, 1, -e}, {1, 1, -e}}; // NORTH
+            default -> new float[][]{{1, 0, -e}, {0, 0, -e}, {0, 1, -e}, {1, 1, -e}};
         };
     }
 
@@ -1196,40 +1172,35 @@ public final class MirrorReflection {
         return LOD_FRACS[3];
     }
 
-    /** Lengyel oblique clip: proj's near plane becomes the mirror plane, so hardware clipping works under a pack too. */
     public static void applyObliqueNearClip(Matrix4f proj, Matrix4f viewIn, Vec3 n, Vec3 p0rel) {
-        Vector4f nEye = new Vector4f((float) n.x, (float) n.y, (float) n.z, 0.0f);
-        viewIn.transform(nEye);
-        float cx = -nEye.x, cy = -nEye.y, cz = -nEye.z;
-        float cw = (float) (n.x * p0rel.x + n.y * p0rel.y + n.z * p0rel.z);
-        float qx = (sgn(cx) + proj.m20()) / proj.m00();
-        float qy = (sgn(cy) + proj.m21()) / proj.m11();
-        float qw = (1.0f + proj.m22()) / proj.m32();
-        float denom = cx * qx + cy * qy - cz + cw * qw;
+        Vector4f plane = viewIn.transform(new Vector4f((float) -n.x, (float) -n.y, (float) -n.z, 0.0f));
+        plane.w = (float) (n.x * p0rel.x + n.y * p0rel.y + n.z * p0rel.z);
+        // walking, a hit or nausea tilts the projection, so its full inverse is needed, not the short formula for a straight one
+        Matrix4f inverse = proj.invert(new Matrix4f());
+        Vector4f side = inverse.transformTranspose(new Vector4f(plane));
+        Vector4f corner = inverse.transform(new Vector4f(sgn(side.x), sgn(side.y), 1.0f, 1.0f));
+        float denom = plane.dot(corner);
         float s = 2.0f / denom;
-        // a camera on the plane makes s non-finite, so the plain projection keeps the reflection uncut
-        if (!Float.isFinite(qx) || !Float.isFinite(qy) || !Float.isFinite(qw)
-                || !Float.isFinite(s) || Math.abs(denom) < 1.0e-4f) {
+        if (!Float.isFinite(s) || Math.abs(denom) < 1.0e-4f) {
             return;
         }
-        proj.m02(cx * s);
-        proj.m12(cy * s);
-        proj.m22(cz * s + 1.0f);
-        proj.m32(cw * s);
+        proj.m02(plane.x * s - proj.m03());
+        proj.m12(plane.y * s - proj.m13());
+        proj.m22(plane.z * s - proj.m23());
+        proj.m32(plane.w * s - proj.m33());
     }
 
     private static float sgn(float a) {
         return a > 0.0f ? 1.0f : (a < 0.0f ? -1.0f : 0.0f);
     }
 
-    /** Translucent layers must sort from this mirrored camera, from the real one a semi-transparent hat hides its own face. */
     public static Vector3f mirroredEye(Vec3 n, Vec3 p0rel) {
         float k = (float) (2.0 * (n.x * p0rel.x + n.y * p0rel.y + n.z * p0rel.z));
         return new Vector3f((float) n.x * k, (float) n.y * k, (float) n.z * k);
     }
 
-    /** The capture runs before the level binds its entity light, so the GUI item light of the last frame would still be set. */
     public static void setupLevelLighting(Minecraft mc) {
+        // the level binds its light after the captures, until then the one of the last GUI item is still set
         if (mc.level != null && mc.level.effects().constantAmbientLight()) {
             Lighting.setupNetherLevel();
         } else {

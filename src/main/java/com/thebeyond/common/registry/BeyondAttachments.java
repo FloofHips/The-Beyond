@@ -24,7 +24,6 @@ public class BeyondAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<RefugeChunkData>> REFUGE_DATA = ATTACHMENT_TYPES.register("refuge_data",
             () -> AttachmentType.serializable(RefugeChunkData::new).build());
 
-    /** Gellid lake cells a chunk keeps until it and its neighbours are complete. */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<GellidLakeFill.Held>> HELD_LAKE = ATTACHMENT_TYPES.register("held_lake",
             () -> AttachmentType.serializable(GellidLakeFill.Held::new).build());
 

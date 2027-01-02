@@ -38,7 +38,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Must run from {@link #runQueued()} outside {@code renderLevel}, else binding our FBOs corrupts the player's frame. */
+/** Icons are drawn between frames, in runQueued(), since binding another render target in the middle of one ruins it. */
 public final class ItemIconTextures {
     private static final int SIZE = 64;
     private static final int MAP_SIZE = 256;
@@ -81,7 +81,7 @@ public final class ItemIconTextures {
         final boolean map;
         final boolean photo;
         TextureTarget target;
-        TextureTarget gradeTarget;  // populated only when the grade tints and the shader loaded
+        TextureTarget gradeTarget;
         long lastRequestedFrame;
         boolean valid;
 
@@ -130,7 +130,6 @@ public final class ItemIconTextures {
     private ItemIconTextures() {
     }
 
-    /** Null until its FBO has rendered at least once. */
     public static ResourceLocation get(ItemStack stack, ResourceLocation gradeId) {
         if (stack.isEmpty()) {
             return null;
@@ -146,7 +145,6 @@ public final class ItemIconTextures {
         return slot.valid ? slot.loc : null;
     }
 
-    /** Resolved grade for a slot, or null if the client registry isn't available yet. */
     private static Grade gradeOf(Slot slot) {
         Minecraft mc = Minecraft.getInstance();
         return mc.level != null ? Grades.resolve(mc.level.registryAccess(), slot.gradeId) : null;
@@ -156,7 +154,6 @@ public final class ItemIconTextures {
         return grade != null && grade.stops().length > 0;
     }
 
-    /** Call from {@code RenderFrameEvent.Pre}, client thread. */
     public static void runQueued() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || ShaderCompatLib.isShadowPass()) {
@@ -172,7 +169,6 @@ public final class ItemIconTextures {
         try {
             RenderSystem.backupProjectionMatrix();
 
-            // Pass 1: raw icons, GUI-style ortho.
             RenderSystem.setProjectionMatrix(iconProjection(), VertexSorting.ORTHOGRAPHIC_Z);
             mv.pushMatrix();
             pushed = true;
@@ -195,7 +191,6 @@ public final class ItemIconTextures {
                 }
             }
 
-            // Pass 2: graded slots, identity matrices for a full-screen shader blit.
             if (anyGraded) {
                 RenderSystem.setProjectionMatrix(new Matrix4f(), VertexSorting.ORTHOGRAPHIC_Z);
                 mv.identity();
@@ -235,6 +230,7 @@ public final class ItemIconTextures {
         if (slot.target == null) {
             slot.target = new TextureTarget(MAP_SIZE, MAP_SIZE, false, OSX);
             slot.target.setFilterMode(GL11.GL_NEAREST);
+            slot.fbo.setId(slot.target.getColorTextureId());
             mc.getTextureManager().register(slot.loc, slot.fbo);
         }
         slot.target.setClearColor(0f, 0f, 0f, 0f);
@@ -267,6 +263,7 @@ public final class ItemIconTextures {
         if (slot.target == null) {
             slot.target = new TextureTarget(PHOTO_SIZE, PHOTO_SIZE, false, OSX);
             slot.target.setFilterMode(GL11.GL_NEAREST);
+            slot.fbo.setId(slot.target.getColorTextureId());
             mc.getTextureManager().register(slot.loc, slot.fbo);
         }
         slot.target.setClearColor(0f, 0f, 0f, 0f);
@@ -284,8 +281,9 @@ public final class ItemIconTextures {
 
     private static void renderRaw(Slot slot, GuiGraphics gg) {
         if (slot.target == null) {
-            slot.target = new TextureTarget(SIZE, SIZE, true /* depth: 3D block items need it */, OSX);
+            slot.target = new TextureTarget(SIZE, SIZE, true, OSX);
             slot.target.setFilterMode(GL11.GL_NEAREST);
+            slot.fbo.setId(slot.target.getColorTextureId());
             Minecraft.getInstance().getTextureManager().register(slot.loc, slot.fbo);
         }
         slot.target.setClearColor(0f, 0f, 0f, 0f);
@@ -295,11 +293,10 @@ public final class ItemIconTextures {
         gg.renderItem(slot.stack, 0, 0);
         gg.flush();
 
-        slot.fbo.setId(slot.target.getColorTextureId()); // ungraded fallback if gradeBlit bails
+        slot.fbo.setId(slot.target.getColorTextureId());
         slot.valid = true;
     }
 
-    /** On shader/LUT miss the slot keeps the raw icon. */
     private static void gradeBlit(Slot slot) {
         ShaderInstance shader = BeyondShaders.getProjectorGradeData();
         if (shader == null) {
@@ -308,7 +305,7 @@ public final class ItemIconTextures {
         Grade grade = gradeOf(slot);
         ResourceLocation lut = ProjectorGradeLut.get(slot.gradeId, grade);
         if (lut == null) {
-            return; // passthrough grade -> keep the raw icon
+            return;
         }
         if (slot.gradeTarget == null) {
             slot.gradeTarget = new TextureTarget(slot.size(), slot.size(), false, OSX);
@@ -332,7 +329,6 @@ public final class ItemIconTextures {
         slot.fbo.setId(slot.gradeTarget.getColorTextureId());
     }
 
-    /** GL thread only. */
     public static void release() {
         for (Iterator<Slot> it = POOL.values().iterator(); it.hasNext(); ) {
             it.next().free();

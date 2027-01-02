@@ -25,7 +25,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
-/** Renders a POV offscreen through mainRenderTarget, since Sodium and Iris ignore a merely bound target. */
+/** Renders a POV offscreen as the main render target, since renderLevel and Iris bind the main target again by themselves. */
 public final class BlockCameraCapture {
 
     private record Pending(long requestId, Vec3 eye, Vec3 forward, boolean selfPov) {
@@ -33,11 +33,11 @@ public final class BlockCameraCapture {
 
     private static final Deque<Pending> QUEUE = new ArrayDeque<>();
     private static final int MAX_QUEUE = 32;
-    private static boolean capturing; // also read by mirror capture to bail
+    private static boolean capturing;
 
     private static Pending current;
     private static int currentFrames;
-    private static final int MAX_WARMUP_FRAMES = 12; // read back by here even if the view never reports "complete"
+    private static final int MAX_WARMUP_FRAMES = 12;
 
     private static TextureTarget target;
 
@@ -51,7 +51,6 @@ public final class BlockCameraCapture {
     private BlockCameraCapture() {
     }
 
-    /** Client thread only. Renders the given world POV (a camera block's facing). */
     public static void request(long requestId, Vec3 eye, Vec3 forward) {
         if (QUEUE.size() >= MAX_QUEUE) {
             return;
@@ -59,7 +58,6 @@ public final class BlockCameraCapture {
         QUEUE.addLast(new Pending(requestId, eye, forward, false));
     }
 
-    /** Client thread only. Renders the local player's own first-person POV, ignoring the live F5 camera type. */
     public static void requestSelf(long requestId) {
         if (QUEUE.size() >= MAX_QUEUE) {
             return;
@@ -67,7 +65,6 @@ public final class BlockCameraCapture {
         QUEUE.addLast(new Pending(requestId, null, null, true));
     }
 
-    /** Other render code must bail while true, to avoid nesting renderLevel. */
     public static boolean isCapturing() {
         return capturing;
     }
@@ -76,7 +73,6 @@ public final class BlockCameraCapture {
         return capturing && current != null && current.selfPov;
     }
 
-    /** Call from RenderFrameEvent.Pre, outside {@code renderLevel}. One capture per frame. */
     public static void runQueued() {
         if (capturing) {
             return;
@@ -84,7 +80,7 @@ public final class BlockCameraCapture {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) {
             current = null;
-            return; // renderLevel dereferences mc.player directly
+            return;
         }
         if (ShaderCompatLib.isShadowPass()) {
             return;
@@ -113,7 +109,7 @@ public final class BlockCameraCapture {
         }
         try {
             if (target == null) {
-                target = new TextureTarget(fw, fh, true /* useDepth */, Minecraft.ON_OSX);
+                target = new TextureTarget(fw, fh, true, Minecraft.ON_OSX);
                 target.setFilterMode(GL11.GL_NEAREST);
             } else if (target.width != fw || target.height != fh) {
                 target.resize(fw, fh, Minecraft.ON_OSX);
@@ -124,7 +120,7 @@ public final class BlockCameraCapture {
             return true;
         }
 
-        // the camera entity is swapped as a field (the setter has post-effect side effects), outline and hand are always on live
+        // setCameraEntity would also switch the post effect, so the field is swapped directly
         Entity savedCamEntity = mc.cameraEntity;
         CameraType savedCamType = mc.options.getCameraType();
         CameraAccessor camAcc = (CameraAccessor) gr.getMainCamera();
@@ -139,19 +135,17 @@ public final class BlockCameraCapture {
         float savedYRotO = aimer != null ? aimer.yRotO : 0f;
         float savedXRot = aimer != null ? aimer.getXRot() : 0f;
         float savedXRotO = aimer != null ? aimer.xRotO : 0f;
+        FabulousLayers.Layers layers = FabulousLayers.hide();
         capturing = true;
         try {
-            // Both paths force first person and hide the hand/outline so neither leaks into the photo.
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             gr.setRenderBlockOutline(false);
             gr.setRenderHand(false);
             if (!req.selfPov) {
-                // Block camera: spoof a throwaway entity at the block POV, eye height zeroed so setup() lands on `eye`.
                 double len = req.forward.length();
                 Vec3 f = len < 1.0e-6 ? new Vec3(0, 0, 1) : req.forward.scale(1.0 / len);
                 float yaw = (float) (Mth.atan2(-f.x, f.z) * (180.0 / Math.PI));
                 float pitch = (float) (Math.asin(Mth.clamp(-f.y, -1.0, 1.0)) * (180.0 / Math.PI));
-                // moveTo copies current->previous so Camera.setup's lerp is exact for any partialTick
                 throwaway = EntityType.MARKER.create(mc.level);
                 if (throwaway == null) {
                     return true;
@@ -162,7 +156,6 @@ public final class BlockCameraCapture {
                 camAcc.the_beyond$setEyeHeight(0.0f);
                 camAcc.the_beyond$setEyeHeightOld(0.0f);
             }
-            // handheld: the player is the camera, aimed where the viewfinder was at the click
             if (shot != null) {
                 aimer.setYRot(shot.yaw());
                 aimer.yRotO = shot.yaw();
@@ -195,8 +188,8 @@ public final class BlockCameraCapture {
             TheBeyond.LOGGER.error("[camera] block-camera capture failed", t);
             return true;
         } finally {
-            // restored in reverse order, a miss here corrupts the player's live frame
             ((MinecraftMainTargetAccessor) mc).the_beyond$setMainRenderTarget(realMain);
+            FabulousLayers.show(layers);
             DistantHorizonsCompat.relinkIrisDepth();
             camAcc.the_beyond$setEyeHeight(savedEyeHeight);
             camAcc.the_beyond$setEyeHeightOld(savedEyeHeightOld);
@@ -219,7 +212,6 @@ public final class BlockCameraCapture {
         }
     }
 
-    /** GL-thread only. */
     public static void release() {
         QUEUE.clear();
         current = null;

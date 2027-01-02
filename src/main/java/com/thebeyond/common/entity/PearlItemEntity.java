@@ -140,6 +140,7 @@ public class PearlItemEntity extends ThrowableItemProjectile {
                 bauble.setPos(this.position());
                 bauble.setDeltaMovement(new Vec3(0.1f - random.nextFloat()*0.2, random.nextFloat()*0.2f, 0.1f - random.nextFloat()*0.2));
                 level().addFreshEntity(bauble);
+                bauble.setPersistenceRequired();
 
                 if (this.level() instanceof ServerLevel serverLevel) {
                     for (ServerPlayer player : serverLevel.getPlayers(p -> p.distanceToSqr(this.getOnPos().getCenter()) < 8 * 8)) {

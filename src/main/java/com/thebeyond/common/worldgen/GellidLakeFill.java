@@ -74,7 +74,7 @@ public final class GellidLakeFill {
     private static final int MIN_FLUID_LEFT = 20;
     private static final int CHUNKS_PER_TICK = 4;
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
-    // The farthest a tagged feature reaches from its spot: a patch's spread plus the block under its try.
+    // The farthest a tagged feature reaches from its spot, a patch's spread plus the block under its try.
     private static final int REACH = 6;
     private static final TagKey<PlacedFeature> LAKE_DECORATION = TagKey.create(Registries.PLACED_FEATURE,
             ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "gellid_lake_decoration"));
@@ -331,7 +331,7 @@ public final class GellidLakeFill {
             loose.enqueue(BlockPos.asLong(BlockPos.getX(e.getLongKey()), e.getIntValue() + 1, BlockPos.getZ(e.getLongKey())));
         }
         int dropped = dropUnsupported(level, loose, pieces);
-        int grown = decoration == null ? 0 : decoration.place(level, fill.keySet());
+        int grown = decoration == null ? 0 : decoration.place(level, fill.keySet(), pieces);
         if (FeatureGuard.debugLogs) {
             TheBeyond.LOGGER.debug("[LakeFill] chunk [{},{}] filled {} undone {} changed {} spill {} cleared {} dropped {} grown {}",
                     cx, cz, fill.size(), undone, changed, spill, cleared, dropped, grown);
@@ -483,7 +483,7 @@ public final class GellidLakeFill {
             return d;
         }
 
-        int place(ServerLevel level, LongSet refilled) {
+        int place(ServerLevel level, LongSet refilled, List<BoundingBox> pieces) {
             ChunkGenerator generator = level.getChunkSource().getGenerator();
             int grown = 0;
             for (int f = 0; f < features.size(); f++) {
@@ -507,10 +507,10 @@ public final class GellidLakeFill {
                         if (at == null) continue;
                         boolean already = wasOk != null && l < wasOk.length && wasOk[l];
                         for (int k = 0; k < picks; k++) {
-                            if (!already) {
+                            if (configured.config() instanceof RandomPatchConfiguration patch) {
+                                grown += patch(level, generator, random, at, patch, already ? refilled : null, pieces);
+                            } else if (!already && !built(level, pieces, at)) {
                                 if (configured.place(level, generator, random, at)) grown++;
-                            } else if (configured.config() instanceof RandomPatchConfiguration patch) {
-                                grown += patchOnFill(level, generator, random, at, patch, refilled);
                             }
                         }
                     }
@@ -568,16 +568,20 @@ public final class GellidLakeFill {
             return stream.findFirst().map(BlockPos::immutable).orElse(null);
         }
 
-        /** A patch's tries that land on the refilled fluid, the only ones the dry lake made fail. */
-        private static int patchOnFill(ServerLevel level, ChunkGenerator generator, RandomSource random, BlockPos origin,
-                RandomPatchConfiguration patch, LongSet refilled) {
+        private static boolean built(ServerLevel level, List<BoundingBox> pieces, BlockPos pos) {
+            return inside(pieces, pos.asLong()) && !level.getBlockState(pos).isAir();
+        }
+
+        /** A patch's tries, only those on the refilled fluid where the patch already ran over the dry lake. */
+        private static int patch(ServerLevel level, ChunkGenerator generator, RandomSource random, BlockPos origin,
+                RandomPatchConfiguration patch, @Nullable LongSet refilled, List<BoundingBox> pieces) {
             int xz = patch.xzSpread() + 1, y = patch.ySpread() + 1, grown = 0;
             BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
             for (int t = 0; t < patch.tries(); t++) {
                 mp.setWithOffset(origin, random.nextInt(xz) - random.nextInt(xz), random.nextInt(y) - random.nextInt(y),
                         random.nextInt(xz) - random.nextInt(xz));
-                if (refilled.contains(BlockPos.asLong(mp.getX(), mp.getY() - 1, mp.getZ()))
-                        && patch.feature().value().place(level, generator, random, mp)) grown++;
+                if (refilled != null && !refilled.contains(BlockPos.asLong(mp.getX(), mp.getY() - 1, mp.getZ()))) continue;
+                if (!built(level, pieces, mp) && patch.feature().value().place(level, generator, random, mp)) grown++;
             }
             return grown;
         }
