@@ -2,7 +2,6 @@ package com.thebeyond.common.worldgen;
 
 import java.util.Arrays;
 
-/** A binary min-heap of int items keyed by double, for the network's shortest paths. */
 final class OrganicHeap {
     double[] key = new double[1024];
     int[] val = new int[1024];

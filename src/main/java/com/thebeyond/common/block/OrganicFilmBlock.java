@@ -5,7 +5,6 @@ import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 
-/** Placeholder for the network's film, see-through like stained glass. */
 public class OrganicFilmBlock extends TransparentBlock {
 
     public OrganicFilmBlock(Properties properties) {

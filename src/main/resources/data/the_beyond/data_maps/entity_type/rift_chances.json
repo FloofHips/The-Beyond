@@ -1,0 +1,26 @@
+{
+  "values": {
+    "the_beyond:rift": {
+      "per_hour": {
+        "clear": 1.5,
+        "rain": 4.5,
+        "thunder": 6
+      },
+      "palettes": {
+        "the_beyond:entropy": 1,
+        "the_beyond:refuge": 1,
+        "the_beyond:nacre": 1,
+        "the_beyond:ember": 0
+      },
+      "interiors": {
+        "islands": 4,
+        "arches": 4,
+        "crystals": 4,
+        "tunnel": 4,
+        "rooms": 4,
+        "plates": 1,
+        "nebula": 1
+      }
+    }
+  }
+}

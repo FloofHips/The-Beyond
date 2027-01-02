@@ -1,0 +1,24 @@
+{
+  "vertex": "the_beyond:rendertype_rift_picture_draw",
+  "fragment": "the_beyond:rendertype_rift_picture_draw",
+  "attributes": [
+    "Position",
+    "Color",
+    "UV0",
+    "UV1",
+    "UV2",
+    "Normal"
+  ],
+  "samplers": [
+    { "name": "Sampler0" },
+    { "name": "Sampler1" },
+    { "name": "Sampler2" }
+  ],
+  "uniforms": [
+    { "name": "ToScreen", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "Depths", "type": "float", "count": 2, "values": [ -1.0, -0.1 ] },
+    { "name": "Opening", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "Corner", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+    { "name": "Dots", "type": "float", "count": 1, "values": [ 16.0 ] }
+  ]
+}

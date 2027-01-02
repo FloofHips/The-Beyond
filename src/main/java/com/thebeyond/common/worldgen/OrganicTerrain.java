@@ -43,10 +43,9 @@ import java.util.stream.IntStream;
 import static com.thebeyond.common.worldgen.OrganicExperiment.HOME;
 import static com.thebeyond.common.worldgen.OrganicExperiment.VOID_BOG;
 
-/** The terrain a cell grows into, sampled column by column, with the step feature's cones stamped in. */
 final class OrganicTerrain {
     private static final ResourceLocation STEP_FEATURE = ResourceLocation.fromNamespaceAndPath("the_beyond", "void_bog");
-    // Solid and bog bits of whole chunks, shared by every cell box over them: both depend only on the world position.
+    // solid and bog bits depend only on the world position, so every cell box over a chunk can share them
     private static final Map<Long, FutureTask<long[]>> COLUMNS = new ConcurrentHashMap<>();
     private static final int COLUMN_CAP = 4096;
     private static final boolean COLUMN_CHECK = Boolean.getBoolean("beyond.sub.org.columnCheck");
@@ -55,7 +54,6 @@ final class OrganicTerrain {
 
     private OrganicTerrain() {}
 
-    /** Terrain from the generator's density and the bog from the biome source by quart, each chunk sampled once only. */
     static OrganicNetwork.Grid sample(BeyondEndBiomeSource source, int x0, int y0, int z0, int nx, int ny, int nz) {
         long key = BeyondEndChunkGenerator.seed * 31 + ((long) y0 << 20 | ny);
         if (columnKey != key) {
@@ -141,7 +139,7 @@ final class OrganicTerrain {
         return c;
     }
 
-    // Drops the chunks farthest from the box being sampled: growth moves with the generated area.
+    // growth moves along with the generated area, so the chunks farthest from the box being read go first
     private static synchronized void evictColumns(int cx, int cz) {
         List<Long> keys = new ArrayList<>(COLUMNS.keySet());
         keys.sort(Comparator.comparingLong(k -> -((long) (ChunkPos.getX(k) - cx) * (ChunkPos.getX(k) - cx)
@@ -192,7 +190,7 @@ final class OrganicTerrain {
         return g;
     }
 
-    /** What replaying the bog's step feature needs, set up the way ChunkGenerator.applyBiomeDecoration does. */
+    /** The step feature is replayed just as ChunkGenerator.applyBiomeDecoration runs it, so its cones land on the same blocks. */
     record Steps(long seed, int index, PositionalRandomFactory region, BiomeManager biomes, int yMin, int yMax,
                  LevelHeightAccessor heights) {}
 
@@ -218,7 +216,7 @@ final class OrganicTerrain {
         return s;
     }
 
-    /** Stamps the step feature's cones into the grid, whose union is known before the neighbours decorate. */
+    /** Cells grow before the neighbour chunks decorate, so the step feature's cones are worked out here ahead of them. */
     static int stampSteps(OrganicNetwork.Grid g, Steps s, BeyondEndBiomeSource source, String dump) {
         if (s == null || s.index() < 0) return -1;
         int cx0 = (g.x0 >> 4) - 1, cx1 = ((g.x0 + g.nx - 1) >> 4) + 1, cz0 = (g.z0 >> 4) - 1, cz1 = ((g.z0 + g.nz - 1) >> 4) + 1;

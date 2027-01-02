@@ -27,15 +27,12 @@ public class BeyondAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<GellidLakeFill.Held>> HELD_LAKE = ATTACHMENT_TYPES.register("held_lake",
             () -> AttachmentType.serializable(GellidLakeFill.Held::new).build());
 
-    /** Quarts a chunk turns into the corruption biome once it is full. */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<OrganicBlight.Mask>> ORG_BLIGHT = ATTACHMENT_TYPES.register("org_blight",
             () -> AttachmentType.serializable(OrganicBlight.Mask::new).build());
 
-    /** Original ground blocks the corruption swapped, kept for the purification to give back. */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<OrganicSurface.Kept>> ORG_SURFACE = ATTACHMENT_TYPES.register("org_surface",
             () -> AttachmentType.serializable(OrganicSurface.Kept::new).build());
 
-    /** Each network block the painter placed, with its bulb and the rock a root replaced. */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<OrganicTissue.Held>> ORG_TISSUE = ATTACHMENT_TYPES.register("org_tissue",
             () -> AttachmentType.serializable(OrganicTissue.Held::new).build());
 

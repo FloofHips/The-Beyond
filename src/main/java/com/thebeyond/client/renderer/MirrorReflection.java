@@ -12,6 +12,7 @@ import com.thebeyond.client.compat.ShaderCompatLib;
 import com.thebeyond.client.compat.VeilCompat;
 import com.thebeyond.common.block.MirrorBlock;
 import com.thebeyond.common.block.blockentities.MirrorBlockEntity;
+import com.thebeyond.common.entity.RiftEntity;
 import com.thebeyond.common.registry.BeyondRenderTypes;
 import com.thebeyond.common.registry.BeyondShaders;
 import net.minecraft.client.Camera;
@@ -942,6 +943,8 @@ public final class MirrorReflection {
                 visible.add(e);
             }
         }
+        visible.sort(Comparator.comparingDouble(
+                e -> e instanceof RiftEntity ? -e.position().dot(info.normal) : Double.NEGATIVE_INFINITY));
         return visible;
     }
 

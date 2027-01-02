@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 
-/** The slime mold's tubes on a Poisson mesh, adapted to the flux between its foods (Tero 2010). */
 abstract class NetworkSlimeMold extends NetworkNodes {
     NetworkSlimeMold(Grid g, Settings st, List<Core> cores, int[] extVox, float[] extD, double extCoreD) {
         super(g, st, cores, extVox, extD, extCoreD);
@@ -30,7 +29,7 @@ abstract class NetworkSlimeMold extends NetworkNodes {
         Search geo = new Search(own, Double.POSITIVE_INFINITY).undirected();
         for (int v : M) geo.source(v);
         geo.run();
-        // geodesic neighbours: graph edges whose ends grew from different mesh nodes
+        // mesh nodes are neighbours when the ground nearest to each one touches, since a tube has to run over it
         Map<Long, double[]> pairs = new HashMap<>();
         for (int u = 0; u < n; u++) {
             if (!own[nLabel[u]] || geo.src[u] < 0 || !Double.isFinite(reach.dist[u])) continue;
@@ -67,7 +66,6 @@ abstract class NetworkSlimeMold extends NetworkNodes {
             ev[e0] = (int) en.getValue()[2];
             e0++;
         }
-        // foods: the nucleus and the reachable sub-nuclei, at their nearest mesh node
         Map<Integer, Byte> food = new HashMap<>();
         int nucM = nearestMesh(M, nuc);
         food.put(nucM, K_CORE);
@@ -91,7 +89,6 @@ abstract class NetworkSlimeMold extends NetworkNodes {
         java.util.Collections.sort(foods);
         double[] D = new double[ne];
         if (foods.size() >= 2) tero(mm, ea, eb, el, comp, comp[nucM], foods, nucM, D, new SplittableRandom(st.seed() + ci));
-        // drawn edges: geodesic polylines, live tubes by flux and thin film for the barely used
         double[][] dv = meshTree(mm, ea, eb, D, nucM, el);
         Map<Integer, Integer> rid = new HashMap<>();
         Integer[] byDist = new Integer[mm];
@@ -173,7 +170,7 @@ abstract class NetworkSlimeMold extends NetworkNodes {
         return best;
     }
 
-    /** Tero et al. 2010: conductivity follows the flux between food pairs, drawn by vigor over 1 + distance / fluxL0. */
+    /** As in Tero et al. 2010, a tube that carries more flow between foods grows wider, so the idle ones fade away. */
     void tero(int mm, int[] ea, int[] eb, double[] el, int[] comp, int c, List<Integer> foods, int nucM, double[] Dout,
                       SplittableRandom rnd) {
         double[] cum = null;
@@ -243,7 +240,7 @@ abstract class NetworkSlimeMold extends NetworkNodes {
             if (ich != null) {
                 used = ich.solve(gc, diag, a, b, k, mm, src, snk, st.tI0(), p, r, z, q, ap);
             } else {
-                // conjugate gradient on the Laplacian with the sink held at zero and I0 injected at the source
+                // conjugate gradient, with the sink held at zero since the flow alone only fixes the pressures up to a constant
                 Arrays.fill(p, 0);
                 Arrays.fill(r, 0);
                 r[src] = st.tI0();
@@ -301,7 +298,6 @@ abstract class NetworkSlimeMold extends NetworkNodes {
         }
     }
 
-    /** Distances and parents from the nucleus over the live mesh edges. */
     double[][] meshTree(int mm, int[] ea, int[] eb, double[] D, int root, double[] el) {
         double[] d = new double[mm], par = new double[mm];
         Arrays.fill(d, Double.POSITIVE_INFINITY);
@@ -332,7 +328,6 @@ abstract class NetworkSlimeMold extends NetworkNodes {
         return new double[][]{d, par};
     }
 
-    /** Geodesic path of a mesh edge, oriented from the mesh node at its start, with aerial hops as ligament points. */
     List<double[]> polyline(Search geo, int u, int v, int startVox, double flowRadius, boolean record) {
         List<Integer> there = new ArrayList<>(), back = new ArrayList<>();
         for (int x = u; x >= 0; x = geo.pred[x]) there.add(x);

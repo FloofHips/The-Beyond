@@ -5,7 +5,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Points hashed in cubic cells for the network's nearest-point queries. */
 final class OrganicSpatialHash {
     final double size;
     final Map<Long, List<Integer>> cells = new HashMap<>();

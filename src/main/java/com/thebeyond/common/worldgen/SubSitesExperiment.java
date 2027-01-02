@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** The habitat's sub-site network, which decides where the organic network grows its organisms. */
 public final class SubSitesExperiment {
     private static final double AMOUNT = Double.parseDouble(System.getProperty("beyond.sub.amount", "60000"));
     private static final SubSites.Outer OUTER = SubSites.Outer.valueOf(System.getProperty("beyond.sub.outer", "TREE"));

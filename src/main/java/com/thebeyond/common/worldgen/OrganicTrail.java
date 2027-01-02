@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
 
-/** From the corruption's edge a trail runs down an exposed face and on downhill over the ground, past the halo. */
 final class OrganicTrail {
     static final boolean ON = !"off".equals(System.getProperty("beyond.sub.org.trail", "on"));
     // one chunk around the origin's own is all a pass reads, so a trail plus its widened head must fit in 16 blocks
@@ -33,7 +32,7 @@ final class OrganicTrail {
 
     private OrganicTrail() {}
 
-    /** Whether a kept entry is still under the corruption: its own block, or for a trail the halo block it started from. */
+    /** A trail lies outside the halo, so it counts as corrupted for as long as the halo block it started from does. */
     static boolean held(OrganicSurface.Kept kept, int i, BlockPos at, Predicate<BlockPos> blockBlight) {
         long o = kept.origin(i);
         return blockBlight.test(o == NONE ? at : BlockPos.of(o));
@@ -45,7 +44,7 @@ final class OrganicTrail {
         if (kept != null && !kept.trails) OrganicLevelState.of(level).trailsDue.add(ch.getPos().toLong());
     }
 
-    /** Runs the pass of each due chunk whose neighbours are all loaded, so every block it reads is final. */
+    /** A chunk waits here until its neighbours are loaded, since its pass must only read blocks that are final. */
     static void advance(ServerLevel level) {
         Set<Long> due = OrganicLevelState.of(level).trailsDue;
         if (due.isEmpty()) return;
@@ -78,7 +77,6 @@ final class OrganicTrail {
         Halo halo = new Halo(level);
         ChunkPos cp = c.getPos();
         int minY = c.getMinBuildHeight();
-        // the lowest halo block of each column and side that starts a trail
         Map<String, long[]> starts = new TreeMap<>();
         for (int i = 0; i < kept.pos.length; i++) {
             if (kept.origin(i) != NONE || OrganicSurface.plant(kept.palette.get(kept.state[i]))) continue;
@@ -140,7 +138,7 @@ final class OrganicTrail {
         return painted;
     }
 
-    /** Down the face while it stays exposed, then downhill on the ground: drop, then step, then flat (at most three ahead). */
+    /** The trail runs down the face while it is exposed, then along the ground by drops, steps or at most three flat blocks. */
     static List<BlockPos> walk(ServerLevel level, BlockPos f0, int[] a, long key) {
         List<Object[]> steps = new ArrayList<>();
         Set<BlockPos> seen = new HashSet<>();
@@ -223,7 +221,6 @@ final class OrganicTrail {
         return new ArrayList<>(paint);
     }
 
-    // air, and blocks that leave the face behind them exposed (plants, slabs, panes, fluids), but never the network's own
     static boolean open(ServerLevel level, BlockPos p) {
         BlockState s = level.getBlockState(p);
         return s.isAir() || (!OrganicExperiment.tissue(s) && !s.canOcclude());
@@ -245,7 +242,7 @@ final class OrganicTrail {
         return ((h ^ (h >>> 33)) >>> 11) * 0x1.0p-53;
     }
 
-    /** The halo's own swaps around the pass, read once per chunk: a trail block never counts as halo for another start. */
+    /** Only the halo's own swaps are read here, since a trail block must not start another trail. */
     private static final class Halo {
         private final ServerLevel level;
         private final Map<Long, Set<Long>> byChunk = new HashMap<>();

@@ -7,7 +7,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.SplittableRandom;
 
-/** One cell grown from its nucleus to its sub-nuclei, as a tree or a slime mold mesh. */
 abstract class NetworkCell extends NetworkSlimeMold {
     NetworkCell(Grid g, Settings st, List<Core> cores, int[] extVox, float[] extD, double extCoreD) {
         super(g, st, cores, extVox, extD, extCoreD);
@@ -161,7 +160,7 @@ abstract class NetworkCell extends NetworkSlimeMold {
                 colonies, far, cross));
     }
 
-    /** Incremental shortest-path Steiner tree, a colony born of a sub reaching vr of the nucleus's reach and ligaments. */
+    /** The nearest sub is linked first and its path feeds the next search, so the roots share trunks. */
     int steiner(int ci, int base, List<Integer> tree, List<Integer> rest, boolean[] allowed, boolean reachRule,
                         double vr) {
         Search s = new Search(allowed, st.reach() * vr);

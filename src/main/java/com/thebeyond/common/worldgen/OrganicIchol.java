@@ -2,14 +2,13 @@ package com.thebeyond.common.worldgen;
 
 import java.util.Arrays;
 
-/** Incomplete Cholesky factor preconditioning the slime mold's conductance solve. */
+/** Ichol is short for incomplete Cholesky, the factor that speeds up the solve of the slime mold's flow. */
 final class OrganicIchol {
     final int nc;
     final int[] node, start, col, edge;
     final double[] lv, ld, y;
     private final int[] loc;
 
-    // Lower rows in node order, one entry per edge at (larger, smaller) end, sorted by column.
     OrganicIchol(int mm, int[] a, int[] b, int k) {
         loc = new int[mm];
         Arrays.fill(loc, -1);
@@ -78,7 +77,7 @@ final class OrganicIchol {
         }
     }
 
-    // z = (L L^T)^-1 r on the component, zero at the sink and outside it.
+    // solves L Lt z = r on the component, with z at zero at the sink since its pressure is held there
     void apply(double[] r, double[] z, int snk) {
         for (int i = 0; i < nc; i++) {
             double v = r[node[i]];
@@ -93,7 +92,7 @@ final class OrganicIchol {
         z[snk] = 0;
     }
 
-    /** The same stopping rule as the diagonal one: every residual under 1e-9 of I0. Returns the iterations. */
+    /** This stops where the diagonal solver does (every residual under 1e-9 of I0), so the two can be compared. */
     int solve(double[] gc, double[] diag, int[] a, int[] b, int k, int mm, int src, int snk, double i0, double[] p,
               double[] r, double[] z, double[] q, double[] ap) {
         factor(gc, diag, snk);

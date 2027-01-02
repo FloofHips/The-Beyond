@@ -4,14 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Organic network of the bog: roots (TREE) or slime-mold tubes (MESH) grown on the rock faces of its cells. */
 public final class OrganicNetwork extends NetworkRaster {
 
     private OrganicNetwork(Grid g, Settings st, List<Core> cores, int[] extVox, float[] extD, double extCoreD) {
         super(g, st, cores, extVox, extD, extCoreD);
     }
 
-    /** A parent grown in another box: grid indices of its trunks with distance, radius, flow, nucleus flow and root distance. */
     public record Parent(int[] vox, float[] d, double coreD, float[] r, float[] a, float[] n, float[] s) {
         public static final Parent NONE = new Parent(null, null, Double.NaN, null, null, null, null);
     }
@@ -20,7 +18,7 @@ public final class OrganicNetwork extends NetworkRaster {
         return grow(g, st, cores, Parent.NONE, IC0, null);
     }
 
-    /** Grows beside its parent with the solver chosen. After deaths at deadNodes, only the roots that fed them change. */
+    /** After a death only the roots that fed the dead nodes change, so the rest of the network stays as it was. */
     public static Result grow(Grid g, Settings st, List<Core> cores, Parent parent, boolean ic0, int[] deadNodes) {
         OrganicNetwork o = new OrganicNetwork(g, st, cores, parent.vox(), parent.d(), parent.coreD());
         o.extR = parent.r();

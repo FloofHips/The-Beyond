@@ -10,19 +10,17 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Locale;
 
-/** The corruption halo around light-shy tissue, uniform or widening with each root (FLOW), shared by painter and world. */
 public final class OrganicHalo {
     public enum Mode { UNIFORM, FLOW }
 
     public static final Mode MODE = Mode.valueOf(System.getProperty("beyond.sub.org.halo.mode", "flow").toUpperCase(Locale.ROOT));
-    // in blocks: MIN at the thinnest root, MAX from RREF thick, CORE more at a fed nucleus, edge noise of JITTER over SCALE
+    // in blocks, MIN around the thinnest root and MAX from a radius of RREF on, with CORE more around a nucleus its subs feed
     static final double MIN = Double.parseDouble(System.getProperty("beyond.sub.org.halo.min", "4"));
     static final double MAX = Double.parseDouble(System.getProperty("beyond.sub.org.halo.max", "8"));
     static final double RREF = Double.parseDouble(System.getProperty("beyond.sub.org.halo.rRef", "3"));
     static final double JITTER = Double.parseDouble(System.getProperty("beyond.sub.org.halo.jitter", "1.5"));
     static final double SCALE = Double.parseDouble(System.getProperty("beyond.sub.org.halo.scale", "10"));
     static final double CORE = Math.max(0, Double.parseDouble(System.getProperty("beyond.sub.org.halo.core", "3")));
-    // tissue at an exposed rock face leaves the corruption dripping down it, as far as the face drops, at most STREAK_MAX blocks
     static final boolean STREAKS = Boolean.getBoolean("beyond.sub.org.streaks");
     static final int STREAK_MAX = Math.min(31, Integer.getInteger("beyond.sub.org.streaks.max", 24));
     private static final double THIN = 0.5;
@@ -43,7 +41,6 @@ public final class OrganicHalo {
         return MIN + (MAX - MIN) * t;
     }
 
-    /** Halo around a block whose widest sphere was thick half blocks (-1 unknown), CORE wider for a nucleus its subs feed. */
     static double radius(int thick, double fed) {
         return flow() ? radius(thick) + CORE * fed : radius(thick);
     }
@@ -88,7 +85,7 @@ public final class OrganicHalo {
         return JITTER * e.noise().getValue((qx * 4 + 2) / SCALE, (qy * 4 + 2) / SCALE, (qz * 4 + 2) / SCALE);
     }
 
-    /** Voxels a face neighbour of the same bulb at least as wide always covers, so the stamp skips them (none when unsafe). */
+    /** A block with six neighbours of its own bulb at least as wide adds nothing to the halo, so the stamp skips it. */
     static BitSet hidden(int[] vox, byte[] kinds, int[] owner, byte[] thick, byte skip, int nx, int ny, int nz) {
         BitSet out = new BitSet(vox.length);
         if (!flow() || MIN < 2 + Math.abs(JITTER) || MAX < MIN) return out;
@@ -113,7 +110,6 @@ public final class OrganicHalo {
         return out;
     }
 
-    /** Quarts of a box with their margin past the nearest halo edge, held within the jitter, and the nearest block's tick. */
     static final class Field {
         final int qx0, qy0, qz0, nx, ny, nz;
         private final float[] margin;
@@ -143,7 +139,6 @@ public final class OrganicHalo {
             slack = rough ? Math.abs(JITTER) : 0;
         }
 
-        /** Adds a block centred at px, py, pz whose halo has radius h, reached at tick t (ignored without ticks). */
         void add(double px, double py, double pz, double h, int t) {
             double d = h + slack;
             int xa = Math.max(qx0, Mth.floor((px - d) / 4)), xb = Math.min(qx0 + nx - 1, Mth.floor((px + d) / 4));

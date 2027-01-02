@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.thebeyond.client.compat.ShaderCompatLib;
+import com.thebeyond.client.renderer.RiftProjection;
 import com.thebeyond.common.block.blockentities.ProjectorBlockEntity;
 import net.minecraft.resources.ResourceLocation;
 import com.thebeyond.common.data.ProjectorTexture;
@@ -135,6 +136,7 @@ public final class ProjectorDeferredDecal {
                 RenderSystem.setShaderTexture(1, sceneDepthCopy.getDepthTextureId());
                 RenderSystem.setShaderTexture(2, a.depthColorTexId());
                 RenderSystem.setShaderTexture(3, a.depthFarTexId());
+                RiftProjection.block(shader, a);
 
                 drawProjectorSlots(shader, be, postFinal);
             }
@@ -143,6 +145,7 @@ public final class ProjectorDeferredDecal {
             RenderSystem.setShaderTexture(1, 0);
             RenderSystem.setShaderTexture(2, 0);
             RenderSystem.setShaderTexture(3, 0);
+            RiftProjection.unblock();
             RenderSystem.depthMask(true);
             RenderSystem.enableDepthTest();
             RenderSystem.enableCull();
@@ -151,7 +154,11 @@ public final class ProjectorDeferredDecal {
         }
     }
 
-    private static void drawProjectorSlots(ShaderInstance shader, ProjectorBlockEntity be, boolean postFinal) {
+    public static int sceneDepth() {
+        return sceneDepthCopy.getDepthTextureId();
+    }
+
+    public static void drawProjectorSlots(ShaderInstance shader, ProjectorBlockEntity be, boolean postFinal) {
         int mode = be.getMode();
         ResourceLocation gradeId = ProjectorRenderer.frontGlassGradeId(be);
         for (ProjectorSlides.Slide slide : ProjectorSlides.of(be)) {
@@ -168,7 +175,7 @@ public final class ProjectorDeferredDecal {
         }
     }
 
-    private static void drawFullscreen() {
+    public static void drawFullscreen() {
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
         bb.addVertex(-1.0f, -1.0f, 0.0f);
         bb.addVertex(1.0f, -1.0f, 0.0f);

@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.ClientHooks;
 
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 public class BeyondRenderTypes extends RenderType {
@@ -56,7 +57,6 @@ public class BeyondRenderTypes extends RenderType {
         return create("entity_depth", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, true, true, compositeState);
     });
 
-    // CULL (vanilla uses NO_CULL): stops coplanar zero-thickness fin quads z-fighting.
     public static final Function<ResourceLocation, RenderType> ENTITY_TRANSLUCENT_CULLED = Util.memoize((location) -> {
         CompositeState compositeState = CompositeState.builder()
                 .setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)
@@ -89,7 +89,7 @@ public class BeyondRenderTypes extends RenderType {
         return ENTITY_TRANSLUCENT_NO_CULLED.apply(location);
     }
 
-    // No-shaderpack only: unlit shader has no Iris equivalent.
+    // Only without a shader pack, since Iris has no equivalent of the unlit shader.
     public static final Function<ResourceLocation, RenderType> ENTITY_TRANSLUCENT_NO_CULLED_UNLIT = Util.memoize((location) -> {
         CompositeState compositeState = CompositeState.builder()
                 .setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_UNLIT_SHADER)
@@ -122,7 +122,6 @@ public class BeyondRenderTypes extends RenderType {
         return ENTITY_TRANSLUCENT_EMISSIVE_CULLED.apply(location);
     }
 
-    // NO_CULL safe ONLY when the DOWN UV is fully transparent, else quads z-fight.
     public static final Function<ResourceLocation, RenderType> ENTITY_TRANSLUCENT_EMISSIVE_NO_CULLED = Util.memoize((location) -> {
         CompositeState compositeState = CompositeState.builder()
                 .setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_EMISSIVE_SHADER)
@@ -137,6 +136,38 @@ public class BeyondRenderTypes extends RenderType {
 
     public static RenderType entityTranslucentEmissiveNoCulled(ResourceLocation location) {
         return ENTITY_TRANSLUCENT_EMISSIVE_NO_CULLED.apply(location);
+    }
+
+    // unsorted, so that the glow of the rift covers its walls and the motes cover both
+    public static final BiFunction<ResourceLocation, Boolean, RenderType> RIFT = Util.memoize((location, emissive) -> {
+        CompositeState compositeState = CompositeState.builder()
+                .setShaderState(emissive ? RENDERTYPE_ENTITY_TRANSLUCENT_EMISSIVE_SHADER : RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)
+                .setTextureState(new TextureStateShard(location, false, false))
+                .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                .setCullState(NO_CULL)
+                .setWriteMaskState(COLOR_WRITE)
+                .setLightmapState(LIGHTMAP)
+                .setOverlayState(OVERLAY)
+                .createCompositeState(false);
+        return create("rift", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false, false, compositeState);
+    });
+
+    public static RenderType rift(ResourceLocation location, boolean emissive) {
+        return RIFT.apply(location, emissive);
+    }
+
+    public static final Function<ResourceLocation, RenderType> RIFT_DEPTH = Util.memoize((location) -> {
+        CompositeState compositeState = CompositeState.builder()
+                .setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)
+                .setTextureState(new TextureStateShard(location, false, false))
+                .setCullState(NO_CULL)
+                .setWriteMaskState(DEPTH_WRITE)
+                .createCompositeState(false);
+        return create("rift_depth", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false, false, compositeState);
+    });
+
+    public static RenderType riftDepth(ResourceLocation location) {
+        return RIFT_DEPTH.apply(location);
     }
 
     static RenderStateShard.ShaderStateShard MIRROR_SHADER_STATE = new RenderStateShard.ShaderStateShard(BeyondShaders::getMirror);
@@ -155,7 +186,6 @@ public class BeyondRenderTypes extends RenderType {
                 .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
                 .setCullState(NO_CULL)
                 .setWriteMaskState(COLOR_WRITE)
-                // Constant offset: VIEW_OFFSET_Z_LAYERING's distance-scaled bias collapses up close.
                 .setLayeringState(POLYGON_OFFSET_LAYERING)
                 .createCompositeState(false);
         return create("mirror", DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, 1536, false, false, compositeState);
@@ -182,7 +212,6 @@ public class BeyondRenderTypes extends RenderType {
         return MIRROR_PACK.apply(location);
     }
 
-    // stacked layers composite in submission order, an aggressive pack sort may break that
     public static final Function<ResourceLocation, RenderType> PROJECTOR_PACK = Util.memoize((location) -> {
         CompositeState compositeState = CompositeState.builder()
                 .setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)
@@ -200,7 +229,7 @@ public class BeyondRenderTypes extends RenderType {
         return PROJECTOR_PACK.apply(location);
     }
 
-    // NO_CULL because the reflection matrix flips winding.
+    // the reflection turns the faces around, so culling would hide the wrong ones
     public static final RenderType MIRROR_OCCLUDER = create(
             "mirror_occluder",
             DefaultVertexFormat.POSITION,
@@ -214,7 +243,6 @@ public class BeyondRenderTypes extends RenderType {
                     .setCullState(NO_CULL)
                     .createCompositeState(false));
 
-    // Block atlas bound for the cutout alpha test, else torch-family transparent full-block quads occlude.
     public static final RenderType PROJECTOR_DEPTH_BLOCK = create(
             "projector_depth_block",
             DefaultVertexFormat.POSITION_TEX,
@@ -231,7 +259,6 @@ public class BeyondRenderTypes extends RenderType {
                     .setCullState(NO_CULL)
                     .createCompositeState(false));
 
-    // Depth peel: shader discards anything at/within the first layer, which must be bound as Sampler1.
     public static final RenderType PROJECTOR_DEPTH_BLOCK_PEEL = create(
             "projector_depth_block_peel",
             DefaultVertexFormat.POSITION_TEX,
@@ -248,7 +275,7 @@ public class BeyondRenderTypes extends RenderType {
                     .setCullState(NO_CULL)
                     .createCompositeState(false));
 
-    // Masks off B so the blocks-only distance survives under entity fragments (clips entity shadows to it).
+    // Leaves blue alone, so the distance to the blocks survives under an entity and can clip its shadow.
     private static final WriteMaskStateShard COLOR_NO_B_DEPTH_WRITE = new WriteMaskStateShard(true, true) {
         @Override
         public void setupRenderState() {
@@ -262,7 +289,6 @@ public class BeyondRenderTypes extends RenderType {
         }
     };
 
-    // Must draw into the same FBO after PROJECTOR_DEPTH_BLOCK.
     public static final Function<ResourceLocation, RenderType> PROJECTOR_DEPTH_ENTITY = Util.memoize((location) -> {
         CompositeState compositeState = CompositeState.builder()
                 .setShaderState(PROJECTOR_DIST_ENTITY_SHADER_STATE)
@@ -279,7 +305,6 @@ public class BeyondRenderTypes extends RenderType {
         return PROJECTOR_DEPTH_ENTITY.apply(location);
     }
 
-    // Writes like a block (G=0, B=n) so a block entity's shadow follows the block rules. Same FBO, after the block pass.
     public static final Function<ResourceLocation, RenderType> PROJECTOR_DEPTH_BLOCK_ENTITY = Util.memoize((location) -> {
         CompositeState compositeState = CompositeState.builder()
                 .setShaderState(PROJECTOR_DIST_BLOCK_ENTITY_SHADER_STATE)
@@ -296,7 +321,6 @@ public class BeyondRenderTypes extends RenderType {
         return PROJECTOR_DEPTH_BLOCK_ENTITY.apply(location);
     }
 
-    // MIN blending stands in for the depth test: the peel layer keeps the nearest second surface per texel.
     private static final TransparencyStateShard MIN_BLEND = new TransparencyStateShard("the_beyond_min_blend", () -> {
         com.mojang.blaze3d.systems.RenderSystem.enableBlend();
         com.mojang.blaze3d.systems.RenderSystem.blendEquation(org.lwjgl.opengl.GL14.GL_MIN);
@@ -305,7 +329,6 @@ public class BeyondRenderTypes extends RenderType {
         com.mojang.blaze3d.systems.RenderSystem.disableBlend();
     });
 
-    // Block entities into the peel layer, with the block-only first layer bound as Sampler1.
     public static final Function<ResourceLocation, RenderType> PROJECTOR_DEPTH_BLOCK_ENTITY_PEEL = Util.memoize((location) -> {
         CompositeState compositeState = CompositeState.builder()
                 .setShaderState(PROJECTOR_DIST_BLOCK_ENTITY_PEEL_SHADER_STATE)
@@ -323,7 +346,6 @@ public class BeyondRenderTypes extends RenderType {
         return PROJECTOR_DEPTH_BLOCK_ENTITY_PEEL.apply(location);
     }
 
-    // VIEW_OFFSET_Z_LAYERING lets this win LEQUAL over the coplanar occluder.
     public static final RenderType MIRROR_OUTLINE = create(
             "mirror_shade",
             DefaultVertexFormat.POSITION_COLOR,

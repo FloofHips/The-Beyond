@@ -5,18 +5,16 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
-/** Squared distance from each bog block to the nearest block whose rock differs, read in rings of x planes. */
+/** The distance from each bog block to the nearest rock only needs a few x planes at a time, so they live in a ring. */
 final class OrganicNear {
     private static final byte NONE = Byte.MAX_VALUE;
     private final OrganicNetwork.Grid g;
     private final boolean rockToo;
     private final int R, lv, segs, slots;
-    // a ring of x planes: per row and 64-block segment, each kind's masks within k along z and squared distance to the other
     private final long[] mask;
     private final byte[] d2;
     private final boolean[] masked, measured;
     private final int[] slotX;
-    // the (dx, dy) rows nearby, and the steps (row, k) by dx^2 + dy^2 + k^2 up to R^2
     private final int[] pdx, pdy, base, sp, sk, ss;
 
     OrganicNear(OrganicNetwork.Grid g, double reach, boolean rockToo) {
@@ -62,7 +60,6 @@ final class OrganicNear {
         }
     }
 
-    /** Squared distance from a bog block to the nearest block whose rock differs from its own, Integer.MAX_VALUE beyond R. */
     int sq(int x, int y, int z) {
         int r = (slot(x) * g.ny + y) * segs + (z >> 6);
         if (!measured[r]) {
@@ -126,7 +123,7 @@ final class OrganicNear {
         return m;
     }
 
-    // The 64 blocks of the row from z on that are rock (or open): blocks past either end of the row are neither.
+    // blocks past either end of the row are neither rock nor open, so their bits stay at zero
     private long window(int row, int z, boolean rock) {
         int lo = Math.max(z, 0), hi = Math.min(z + 64, g.nz), n = hi - lo;
         if (n <= 0) return 0;

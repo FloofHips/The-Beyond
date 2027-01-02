@@ -113,7 +113,16 @@ public class BeyondBlocks {
             .noOcclusion()
             .sound(BeyondSoundTypes.BONFIRE))
     );
-    // placeholders of the organic network, the look is still to be chosen
+    public static final DeferredBlock<Block> RIFT_LIGHT = registerBlockWithoutItem("rift_light",
+            () -> new RiftLightBlock(BlockBehaviour.Properties.of()
+                    .sound(SoundType.EMPTY)
+                    .replaceable()
+                    .noCollission()
+                    .noLootTable()
+                    .randomTicks()
+                    .pushReaction(PushReaction.DESTROY)
+                    .lightLevel(state -> state.getValue(RiftLightBlock.LEVEL))));
+    // placeholders of the organic network, whose look is still to be chosen
     public static final DeferredBlock<Block> ORG_TUBE = registerBlockWithoutItem("org_tube",
             () -> new OrganicTissueBlock(BlockBehaviour.Properties.ofFullCopy(Blocks.TERRACOTTA)));
     public static final DeferredBlock<Block> ORG_ROOT = registerBlockWithoutItem("org_root",
@@ -163,6 +172,7 @@ public class BeyondBlocks {
                     .mapColor(MapColor.COLOR_LIGHT_BLUE)
                     .strength(-1, 3600000F)
                     .sound(BeyondSoundTypes.AURORACITE)
+                    .isValidSpawn((s, l, p, type) -> type == BeyondEntityTypes.RIFT.get())
                     .isSuffocating((s, l, p) -> false)
                     .isViewBlocking((s, l, p) -> false))
     );

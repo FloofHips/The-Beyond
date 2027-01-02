@@ -135,4 +135,14 @@ public class BeyondEntityTypes {
                             .clientTrackingRange(4)
                             .updateInterval(1)
                             .build(ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "entropic_block").toString()));
+
+    public static final DeferredHolder<EntityType<?>, EntityType<RiftEntity>> RIFT =
+            ENTITY_TYPES.register("rift",
+                    () -> EntityType.Builder.<RiftEntity>of(RiftEntity::new, MobCategory.MISC)
+                            .sized(0.01F, 0.01F) // with no size at all, a structure block would not save it on its lowest layer
+                            .eyeHeight(2.5F)
+                            .fireImmune()
+                            .clientTrackingRange(10)
+                            .updateInterval(20)
+                            .build(ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "rift").toString()));
 }

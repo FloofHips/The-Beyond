@@ -18,11 +18,9 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
-/** Placeholder for a bulb: closed it cannot be broken, once light exposes it it can, and regrown tissue drops nothing. */
 public class OrganicBulbBlock extends Block {
     public static final BooleanProperty EXPOSED = BooleanProperty.create("exposed");
     public static final BooleanProperty REGROWN = BooleanProperty.create("regrown");
-    // the organ's block nearest its centre, the one whose breaking kills it
     public static final BooleanProperty CORE = BooleanProperty.create("core");
     public static final float BULB_HARDNESS = Float.parseFloat(System.getProperty("beyond.sub.org.bulb.hardness", "1.5"));
     public static final float NUCLEUS_HARDNESS = Float.parseFloat(System.getProperty("beyond.sub.org.nucleus.hardness", "1.5"));
@@ -47,7 +45,6 @@ public class OrganicBulbBlock extends Block {
         return state.getValue(EXPOSED) ? super.getExplosionResistance(state, level, pos, explosion) : 3_600_000;
     }
 
-    /** A live flame held to the bulb burns there for what is left of it and exposes the bulb. */
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player,
                                               InteractionHand hand, BlockHitResult hit) {

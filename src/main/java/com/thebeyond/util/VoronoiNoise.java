@@ -355,7 +355,7 @@ public class VoronoiNoise {
         return new Nearest(closestCellId, xCandidate, yCandidate, zCandidate, minDist, secondDist, xInt, yInt, zInt);
     }
 
-    /** Writes the site of one lattice corner to out in noise units (same hash as nearest) and returns its cellId. */
+    /** The hash is the one of nearest, so this corner gets the very site that the biome search finds there. */
     public long site3D(int xCur, int yCur, int zCur, double[] out) {
         long cellSeed = (long)xCur * 1619L + (long)yCur * 31337L + (long)zCur * 6971L + this.seed;
         long s = (cellSeed ^ 0x5DEECE66DL) & 0xFFFFFFFFFFFFL;

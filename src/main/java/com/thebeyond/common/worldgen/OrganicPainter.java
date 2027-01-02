@@ -30,7 +30,6 @@ import static com.thebeyond.common.worldgen.OrganicExperiment.OWN_BLOCKS;
 import static com.thebeyond.common.worldgen.OrganicExperiment.state;
 import static com.thebeyond.common.worldgen.OrganicExperiment.tissue;
 
-/** Paints the organic network into a generating chunk, with the corruption halo around its light-shy tissue. */
 public final class OrganicPainter {
     private static final Map<Byte, String> KIND_NAME = Map.of(OrganicNetwork.TUBE, "tube", OrganicNetwork.BULB, "bulb",
             OrganicNetwork.FILM, "film", OrganicNetwork.CROSS, "cross", OrganicNetwork.AERIAL, "aerial", OrganicNetwork.PENDANT,
@@ -188,7 +187,6 @@ public final class OrganicPainter {
         }
     }
 
-    /** How far an exposed rock face runs down from this tissue, a wall beside it or a cliff under it (0 under two blocks). */
     private static byte drip(ChunkAccess chunk, int x, int y, int z, int minY) {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int best = 0, side = 0;
@@ -222,7 +220,7 @@ public final class OrganicPainter {
         }
     }
 
-    /** Each organ's bulb voxel nearest its centre, ties by position: the block OrganicLife's Organ sorts first and calls core. */
+    /** Ties are broken by position as in OrganicLife, since both must name the same block as the bulb's core. */
     private static int[] cores(Grown gr, float[] table) {
         int n = table.length / OrganicNetwork.ORGAN, plane = gr.ny() * gr.nz();
         int[] best = new int[n];
@@ -252,7 +250,6 @@ public final class OrganicPainter {
         return o >= 0 && gr.organs()[o * OrganicNetwork.ORGAN + 4] == 0;
     }
 
-    /** Sets the fire of each bonfire in this chunk to its decision and logs it once, from the chunk that holds the fire. */
     private static void markLit(ChunkAccess chunk, ChunkPos cp, List<OrganicLight.Bonfire> all) {
         for (OrganicLight.Bonfire b : all) {
             if (b.virtual() || b.fx() >> 4 != cp.x || b.fz() >> 4 != cp.z) continue;
@@ -270,7 +267,6 @@ public final class OrganicPainter {
         }
     }
 
-    /** Marks this chunk's quarts whose centre lies within the halo of a voxel the light has not cleaned. */
     private static void stampHalo(OrganicBlight.Mask m, Grown gr, ChunkPos cp, int minSection,
                                   List<OrganicLight.Bonfire> zones, Set<Integer> dead, Atrophy atrophy, long seed) {
         if (!OrganicWorld.RECEDE) {
@@ -317,7 +313,6 @@ public final class OrganicPainter {
         }
     }
 
-    /** As stampHalo, with each voxel's halo set by its width and the edge by noise, the rule the running world reads back. */
     private static void stampFlowHalo(OrganicBlight.Mask m, Grown gr, ChunkPos cp, int minSection,
                                       List<OrganicLight.Bonfire> zones, Set<Integer> dead, Atrophy atrophy, long seed) {
         double reach = OrganicHalo.reach();
@@ -356,7 +351,6 @@ public final class OrganicPainter {
         }
     }
 
-    /** Quarts inside a clearing keep the generated biome, or take the released one when configured. Returns both counts. */
     private static int[] clearZones(OrganicBlight.Mask m, ChunkPos cp, int minSection, List<OrganicLight.Bonfire> zones) {
         boolean keep = OrganicLight.RELEASED.equals("genuine");
         int blight = 0, clearing = 0;

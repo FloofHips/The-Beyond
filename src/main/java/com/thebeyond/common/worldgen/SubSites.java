@@ -22,14 +22,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;
 
-/** Sub-sites in the biome source's Voronoi cells and their links, built from each cell and its neighbors alone. */
+/** Each cell is built from itself and its neighbors alone, so its sites and links come out the same in any order. */
 public final class SubSites {
 
     public enum Count { FIXED, PER_VOLUME }
 
     public enum Inner { NONE, HUB, TREE, DELAUNAY }
 
-    /** TREE links each member cell to its best-scored member neighbor, so the links climb the score to a core cell. */
     public enum Outer { NONE, CORES, CLOSEST, TREE }
 
     public record Cell(int lx, int ly, int lz, long id, double x, double y, double z) {}
@@ -85,7 +84,7 @@ public final class SubSites {
         return new Cell(lx, ly, lz, id, p[0] * width, p[1] * height, p[2] * width);
     }
 
-    /** Whether the game's 125 candidates for this point (2 lattice steps around its corner) include the cell's site. */
+    /** The game only compares the 125 sites within 2 lattice steps of a point, so a cell outside them cannot win there. */
     boolean inWindow(Cell c, double x, double y, double z) {
         double f = 1.0 / width;
         return Math.abs(corner(x * f) - c.lx()) <= 2 && Math.abs(corner(y * (width / height) * f) - c.ly()) <= 2
@@ -100,7 +99,6 @@ public final class SubSites {
         return voronoi.cellId3D(x, y * (width / height), z, 1.0 / width);
     }
 
-    /** The cell BeyondEndBiomeSource picks for this point. */
     public Cell cellAt(double x, double y, double z) {
         long id = gameId(x, y, z);
         int fx = Mth.floor(x / width), fy = Mth.floor(y / height), fz = Mth.floor(z / width);
@@ -118,12 +116,10 @@ public final class SubSites {
         throw new IllegalStateException("no lattice corner near " + x + " " + y + " " + z + " has cell id " + id);
     }
 
-    /** The cell's exact Voronoi polytope, kept in units where the lattice is 1 apart. */
     public final class Geometry {
         public final Cell cell;
         public final List<Cell> neighbors;
         public final double volume;
-        /** Farthest corner from the site, in blocks. */
         public final double radius;
         private final double[][] planes;
         private final double[] blockNorm;
@@ -161,7 +157,6 @@ public final class SubSites {
             radius = Math.sqrt(r);
         }
 
-        /** The largest face plane excess in lattice units: at most EPS for a point of the cell, negative inside. */
         double depth(double x, double y, double z) {
             double px = (x - cell.x()) / width, py = (y - cell.y()) / height, pz = (z - cell.z()) / width;
             double m = -Double.MAX_VALUE;
@@ -177,7 +172,7 @@ public final class SubSites {
             return true;
         }
 
-        /** A lower bound in blocks on the distance from a point to this cell (0 inside it): its farthest face plane. */
+        /** The cell lies behind every face plane in the way, so the farthest one is a safe lower bound in blocks (0 inside). */
         public double lowerBound(double x, double y, double z) {
             double px = (x - cell.x()) / width, py = (y - cell.y()) / height, pz = (z - cell.z()) / width;
             double best = 0;
@@ -188,7 +183,6 @@ public final class SubSites {
             return best;
         }
 
-        /** Area in blocks of the cell's cut by the horizontal plane at block height y. */
         public double sliceArea(double y) {
             double sy = (y - cell.y()) / height;
             List<double[]> pts = new ArrayList<>();
@@ -216,7 +210,6 @@ public final class SubSites {
             return Math.abs(area) / 2 * width * width;
         }
 
-        /** Where the straight line from a (in this cell) to b (in neighbor n) should cross their shared face, in blocks. */
         Vec3 door(Cell n, Site a, Site b) {
             double[][] f = faceOf.get(Network.key(n));
             double[] pa = local(cell, a.x(), a.y(), a.z()), pb = local(cell, b.x(), b.y(), b.z());
@@ -226,7 +219,6 @@ public final class SubSites {
             double den = nrm[0] * (pb[0] - pa[0]) + nrm[1] * (pb[1] - pa[1]) + nrm[2] * (pb[2] - pa[2]);
             double t = den == 0 ? 0.5 : Mth.clamp((d - nrm[0] * pa[0] - nrm[1] * pa[1] - nrm[2] * pa[2]) / den, 0, 1);
             double[] x = {pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1]), pa[2] + t * (pb[2] - pa[2])};
-            // project onto the plane, then onto the face when the crossing falls outside it
             double s = (nrm[0] * x[0] + nrm[1] * x[1] + nrm[2] * x[2] - d) / sq(nrm[0], nrm[1], nrm[2]);
             for (int k = 0; k < 3; k++) x[k] -= s * nrm[k];
             if (!inside(f, x, nrm)) {
@@ -385,7 +377,6 @@ public final class SubSites {
         return new double[]{nx, ny, nz};
     }
 
-    /** Cuts the convex polytope to n.p <= d and closes the cut with a face from source. False when nothing is cut. */
     private static boolean clip(List<double[][]> faces, List<int[]> sources, double[] pl, int source) {
         double eps = EPS * Math.max(1, Math.abs(pl[3]));
         boolean cuts = false;
@@ -439,7 +430,6 @@ public final class SubSites {
         return out.toArray(new double[0][]);
     }
 
-    /** Puts points of one plane in angular order around their center, dropping repeats. */
     private static double[][] order(List<double[]> pts, double[] n) {
         if (pts.size() < 3) return new double[0][];
         double[] c = new double[3];
@@ -471,7 +461,6 @@ public final class SubSites {
         return (p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1] + (p[2] - c[2]) * u[2];
     }
 
-    /** Pairs of sites whose Voronoi regions share a face (the Delaunay edges), from clipping each bisector by the rest. */
     static List<int[]> delaunay(double[][] input) {
         int n = input.length;
         double extent = 1;
@@ -524,7 +513,7 @@ public final class SubSites {
         return edges;
     }
 
-    /** Indices sorted by a non-negative key, through one primitive sort of the key bits with the index in the low bits. */
+    /** The index rides in the low bits of the key, so one primitive sort orders them all without boxing. */
     private static int[] byDistance(double[] d2) {
         int n = d2.length, bits = 32 - Integer.numberOfLeadingZeros(Math.max(1, n));
         long low = (1L << bits) - 1;
@@ -553,7 +542,6 @@ public final class SubSites {
         return Math.sqrt(sq(nx, ny, nz)) / 2;
     }
 
-    /** clipPolygon on a flat array of count vertices, to n.p <= d, written into out. Returns the vertices kept. */
     private static int clipInto(double[] f, int count, double[] n, double d, double eps, double[] out) {
         int kept = 0;
         for (int i = 0; i < count; i++) {
@@ -609,13 +597,12 @@ public final class SubSites {
         return z ^ (z >>> 31);
     }
 
-    /** One network's view of the cells, built lazily and kept for the caller's lifetime. Threads may share it. */
     public final class Network {
         public final Settings settings;
         private final Map<Long, Layout> layouts = new ConcurrentHashMap<>();
         private final Map<Long, Boolean> members = new ConcurrentHashMap<>();
         private final Map<Long, List<Cell>> neighborLists = new ConcurrentHashMap<>();
-        // a cell with no parent maps to itself
+        // a cell with no parent maps to itself, since this map cannot hold null
         private final Map<Long, Cell> parents = new ConcurrentHashMap<>();
         private final Map<Long, List<Link>> outers = new ConcurrentHashMap<>();
 
@@ -658,7 +645,6 @@ public final class SubSites {
             return out;
         }
 
-        /** Null when the cell is not in the network. */
         public Layout layout(Cell c) {
             return member(c) ? probe(c) : null;
         }
@@ -760,7 +746,6 @@ public final class SubSites {
             return best.equals(c) ? null : best;
         }
 
-        /** Links from this cell to its member neighbors, equal whichever side asks. */
         public List<Link> outer(Cell c) {
             List<Link> out = outers.get(key(c));
             if (out == null) {
@@ -801,7 +786,6 @@ public final class SubSites {
             return best;
         }
 
-        /** The exact nearest site and link within reach blocks of a point, searching cells from near to far. */
         public Hit at(double x, double y, double z, double reach) {
             Cell home = cellAt(x, y, z);
             PriorityQueue<Object[]> queue = new PriorityQueue<>(Comparator.comparingDouble(e -> (double) e[0]));
@@ -845,7 +829,6 @@ public final class SubSites {
                     hasLink ? link : null, hasLink ? linkD : Double.POSITIVE_INFINITY);
         }
 
-        /** Every site and link that can be nearest within spread of (x, y, z), kept in trees for fast exact queries there. */
         public Region region(double x, double y, double z, double spread, double siteReach, double linkReach) {
             Hit h = at(x, y, z, Math.max(siteReach, linkReach));
             double siteD = h.siteDistance() <= siteReach ? h.siteDistance() : Double.POSITIVE_INFINITY;
@@ -882,7 +865,6 @@ public final class SubSites {
             return new Region(x, y, z, spread, siteReach, linkReach, near, List.copyOf(close), List.copyOf(walked));
         }
 
-        /** Exact nearest site and link for points within spread blocks of one center (others fall back to at()). */
         public final class Region {
             private final double cx, cy, cz, spread, siteReach, linkReach;
             private final Index sites, links;
@@ -1020,7 +1002,6 @@ public final class SubSites {
             return node;
         }
 
-        /** Puts the item with the k-th smallest key along axis at k, smaller ones before it and larger ones after. */
         private void select(int lo, int hi, int k, int axis) {
             while (lo < hi) {
                 double pivot = key(perm[(lo + hi) >>> 1], axis);
@@ -1052,7 +1033,6 @@ public final class SubSites {
             return dx * dx + dy * dy + dz * dz;
         }
 
-        /** The nearest item no farther than sqrt(limit2), or -1. Writes its squared distance to out[0]. */
         int nearest(double x, double y, double z, double limit2, double[] out) {
             if (nodes == 0) return -1;
             double best = limit2;
@@ -1098,7 +1078,6 @@ public final class SubSites {
         return p;
     }
 
-    /** Squared distance from a point to a link (both halves when it bends at a door). */
     static double distance2(Link k, double x, double y, double z) {
         if (k.door() == null) return segment(k.a().x(), k.a().y(), k.a().z(), k.b().x(), k.b().y(), k.b().z(), x, y, z);
         Vec3 d = k.door();

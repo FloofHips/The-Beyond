@@ -357,7 +357,6 @@ public class BeyondEndBiomeSource extends BiomeSource implements BeyondEndBiomeS
         return selectBiome(cellId(x, y, z), biomePool);
     }
 
-    /** The Voronoi cell that picks this block's biome, with its center in block coordinates even when cells are stretched. */
     public VoronoiNoise.CellResult3D getCell(int x, int y, int z) {
         double width = BiomeCellScale.cellWidth();
         double stretch = width / BiomeCellScale.cellHeight();

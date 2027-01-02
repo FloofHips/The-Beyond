@@ -150,7 +150,11 @@ public class BeyondBlockTags extends BlockTagsProvider {
 
         tag(BlockTags.DRAGON_TRANSPARENT)
                 .addTag(BeyondTags.PORTELAIN_BLOCKS)
+                .add(BeyondBlocks.RIFT_LIGHT.get())
                 .add(Blocks.END_STONE_BRICKS);
+
+        tag(BlockTags.WITHER_IMMUNE)
+                .add(BeyondBlocks.RIFT_LIGHT.get());
 
         tag(BeyondTags.METAL_BLOCKS)
                 .add(BeyondBlocks.PLATE_BLOCK.get())

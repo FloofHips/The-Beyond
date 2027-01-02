@@ -15,7 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** What the painter left in a chunk, each network block's kind and bulb, and the block a root replaced. */
+/** The chunk remembers each network block with its bulb and the rock it replaced, so the rock can come back after it. */
 public final class OrganicTissue {
 
     private OrganicTissue() {}
@@ -27,25 +27,21 @@ public final class OrganicTissue {
     public static final byte GONE = -1;
     static final byte CLEARED = -2;
 
-    /** Per block: position (y << 8 | z << 4 | x from the chunk's lowest block), kind, owner slot and replaced block. */
     public static final class Held implements INBTSerializable<CompoundTag> {
         int count;
         int[] pos = new int[0], owner = new int[0], rock = new int[0], was = new int[0];
         byte[] kind = new byte[0], thick = new byte[0], drip = new byte[0];
-        // owner slots: the organism's cell key and the bulb's index in it
         long[] cells = new long[0];
         int[] organs = new int[0];
         final List<BlockState> palette = new ArrayList<>();
         private final Map<BlockState, Integer> paletteIndex = new HashMap<>();
         private final Map<Long, Map<Integer, Integer>> slots = new HashMap<>();
-        // per organism painted here: its setup and its organ table (OrganicNetwork.ORGAN floats per organ)
         private final Map<Long, String> setups = new HashMap<>();
         private final Map<Long, float[]> tables = new HashMap<>();
         private Map<Integer, Integer> at;
 
         public Held() {}
 
-        /** Adds a painted block, owned by bulb organ of the organism at cell (organ -1 for none), replaced null for air. */
         public void add(int packed, byte k, long cell, int organ, BlockState replaced) {
             add(packed, k, cell, organ, replaced, (byte) -1);
         }
@@ -76,7 +72,6 @@ public final class OrganicTissue {
             count++;
         }
 
-        /** Keeps what any chunk of the organism needs to rebuild it: its setup and organ table. */
         public void organism(long cell, String setup, float[] organTable) {
             setups.putIfAbsent(cell, setup);
             tables.putIfAbsent(cell, organTable.clone());
@@ -91,7 +86,6 @@ public final class OrganicTissue {
             return t == null ? null : t.clone();
         }
 
-        /** The entry at this packed position, or -1. */
         public int find(int packed) {
             if (at == null) {
                 at = new HashMap<>(count * 2);
@@ -105,7 +99,6 @@ public final class OrganicTissue {
             kind[i] = GONE;
         }
 
-        /** The light took this block: it stays gone until it grows back as the state it had. */
         public void clear(int i, BlockState tissue) {
             if (kind[i] < 0) return;
             kind[i] = (byte) (CLEARED - kind[i]);
@@ -120,7 +113,6 @@ public final class OrganicTissue {
             return kind[i] < 0;
         }
 
-        /** Gives a cleared entry its kind again and returns the state it had (null if none was kept). */
         public BlockState regrow(int i) {
             if (!cleared(i)) return null;
             BlockState s = was[i] < 0 ? null : palette.get(was[i]);
@@ -175,7 +167,6 @@ public final class OrganicTissue {
             return drip[i];
         }
 
-        /** The block the root replaced, or null when the network was painted into air. */
         public BlockState replaced(int i) {
             return rock[i] < 0 ? null : palette.get(rock[i]);
         }

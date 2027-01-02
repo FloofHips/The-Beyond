@@ -34,14 +34,12 @@ import static com.thebeyond.common.worldgen.OrganicWorld.dead;
 import static com.thebeyond.common.worldgen.OrganicWorld.set;
 import static com.thebeyond.common.worldgen.OrganicWorld.source;
 
-/** The corruption a dead part held recedes, in the running world and in chunks that load after the death. */
 final class OrganicRecession {
     private static final int RECEDE_DELAY = 10;
     private static final OrganicClean.Plan NO_PLAN = new OrganicClean.Plan(List.of(), List.of(), 0);
 
     private OrganicRecession() {}
 
-    /** Frees the corruption around x, z that a lit clearing holds or no tissue holds any more, ground too: quarts and blocks. */
     static int[] release(ServerLevel level, double x, double z, double radius) {
         List<OrganicLight.Bonfire> lit = new ArrayList<>();
         for (OrganicLight.Bonfire b : OrganicLight.near(level, new ChunkPos(Mth.floor(x) >> 4, Mth.floor(z) >> 4), source(level))) {
@@ -69,7 +67,6 @@ final class OrganicRecession {
         return new int[]{free.size(), ground};
     }
 
-    /** Corruption quarts around x, z in a lit clearing or no longer within any light-shy tissue's halo, packed. */
     static Set<Long> releasable(ServerLevel level, double x, double z, double radius, List<OrganicLight.Bonfire> lit) {
         Set<Long> out = new HashSet<>();
         int r = (int) Math.ceil(radius);
@@ -104,7 +101,6 @@ final class OrganicRecession {
         boolean test(OrganicTissue.Held h, int i);
     }
 
-    /** Halo of the light-shy tissue passing keep, read from the loaded chunks pad blocks around the box, out of lit clearings. */
     static OrganicHalo.Field field(ServerLevel level, int qx0, int qy0, int qz0, int qx1, int qy1, int qz1, int pad,
                                            EntryTest keep, List<OrganicLight.Bonfire> lit) {
         return field(level, qx0, qy0, qz0, qx1, qy1, qz1, pad, keep, lit, null);
@@ -139,7 +135,7 @@ final class OrganicRecession {
         return f;
     }
 
-    /** What only the dying part held recedes behind its wither, each quart after its nearest dying block, plants last. */
+    /** Each quart goes right behind the dying block nearest to it, so the corruption follows the wither, and plants go last. */
     static void recede(ServerLevel level, OrganicLife.Organism org, int organ, long[] pos, double[] rad, int[] streak,
                        int[] tick, long now, LongSet except) {
         if (pos.length == 0 || !org.shy) return;
@@ -240,7 +236,6 @@ final class OrganicRecession {
                 + " %d | last at tick %d", org.cell, organ, free.size(), ground, last + RECEDE_DELAY + 3));
     }
 
-    /** How fed the nucleus owning this entry is (0 for a sub's tissue), which widens its halo into the dense core. */
     private static double core(ServerLevel level, OrganicTissue.Held h, int i, Map<Long, Double> fed) {
         long cell = h.cell(i);
         int o = h.organ(i);
@@ -253,7 +248,7 @@ final class OrganicRecession {
         });
     }
 
-    /** A dead sub fed its nucleus no more: the dense core shrinks by its share of the flow and that ring recedes. */
+    /** A dead sub no longer feeds its nucleus, so the dense core shrinks by its share of the flow. */
     static void recedeCore(ServerLevel level, OrganicLife.Organism org, int organ, long now) {
         double before = org.fed(organ), after = org.fed();
         float[] t = TABLES.get(org.cell);
@@ -300,7 +295,6 @@ final class OrganicRecession {
         return false;
     }
 
-    /** Gives back at once, in a chunk that loaded after a death, the corruption a dead part held and no live tissue holds. */
     static void releaseLoaded(ServerLevel level, LevelChunk ch) {
         ChunkPos cp = ch.getPos();
         int qx0 = cp.x << 2, qz0 = cp.z << 2, qy0 = ch.getMinSection() << 2, qy1 = (ch.getMaxSection() << 2) - 1;
@@ -333,7 +327,6 @@ final class OrganicRecession {
         if (TRACE) TheBeyond.LOGGER.info("ORG release on load chunk {} {} | quarts {} | ground {}", cp.x, cp.z, q.size(), ground);
     }
 
-    // swapped ground whose block no longer reads the corruption takes back the block it had
     private static int restoreGround(ServerLevel level, LevelChunk ch) {
         OrganicSurface.Kept kept = ch.getExistingDataOrNull(BeyondAttachments.ORG_SURFACE);
         if (kept == null) return 0;

@@ -1,0 +1,17 @@
+{
+  "vertex": "the_beyond:rendertype_projector_decal",
+  "fragment": "the_beyond:rendertype_rift_frame",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    { "name": "Sampler0" },
+    { "name": "Sampler1" }
+  ],
+  "uniforms": [
+    { "name": "Eye", "type": "float", "count": 3, "values": [ 0.0, 0.0, 1.0 ] },
+    { "name": "Opening", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "Clock", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "Seed", "type": "int", "count": 1, "values": [ 0 ] }
+  ]
+}

@@ -43,7 +43,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Inside the corruption the ground's top block turns into its corrupted form at chunk load, keeping the original. */
+/** The corruption swaps the ground's top block when a chunk loads and keeps the original, so it can be given back. */
 public final class OrganicSurface {
     public enum Mode { OFF, QUART, BLOCK }
 
@@ -58,7 +58,6 @@ public final class OrganicSurface {
             "minecraft:sculk"));
     private static BufferedWriter dump;
 
-    /** Originals of the swapped blocks: y << 8 | z << 4 | x from the chunk's lowest block, each with a palette index. */
     public static final class Kept implements INBTSerializable<CompoundTag> {
         int[] pos = new int[0], state = new int[0];
         long[] origin = new long[0];
@@ -122,7 +121,6 @@ public final class OrganicSurface {
         return BuiltInRegistries.BLOCK.get(CORRUPTED).defaultBlockState();
     }
 
-    // Every solid block the world grew counts, from surface rules or features of any mod, the network and the fire aside.
     static boolean ground(BlockState s) {
         return s.canOcclude() && natural(s);
     }
@@ -139,7 +137,6 @@ public final class OrganicSurface {
                 && !OrganicExperiment.tissue(s) && !BuiltInRegistries.BLOCK.getKey(b).equals(CORRUPTED);
     }
 
-    /** Swaps this chunk's exposed ground that the corruption covers, read per quart or per block as a surface rule reads it. */
     static void apply(ServerLevel level, LevelChunk chunk) {
         if (MODE == Mode.OFF || !OrganicExperiment.ON || OrganicLight.SHY.isEmpty() || OrganicLight.HALO <= 0
                 || level.dimension() != Level.END) return;
@@ -272,16 +269,14 @@ public final class OrganicSurface {
         return level.structureManager().getStructureWithPieceAt(at, h -> true).isValid();
     }
 
-    /** The ground as generated plus a DEPTH margin, each block's layer being its steps from the nearest open face that counts. */
     private static final class Crust {
         private final int x0, y0, z0, nx, ny, nz;
-        // 0 open, 1 ground, 2 the corrupted block or the zone line (closed, never swapped)
         private final byte[] kind;
         private final byte[] layer;
         private int[] front = new int[256], next = new int[256];
         private int nf, nn;
 
-        // A neighbour's corrupted blocks and the zone line still count as ground, so the order chunks load in changes nothing.
+        // a neighbour's corrupted blocks and zone line count as closed (kind 2), so the order chunks load in changes nothing
         Crust(ChunkAccess[] near, ChunkPos cp, int yLo, int yHi, int minY, int maxY, BlockState corrupted) {
             x0 = cp.getMinBlockX() - DEPTH;
             y0 = yLo - DEPTH;
@@ -300,7 +295,7 @@ public final class OrganicSurface {
                     if (c == null || xa >= xb || za >= zb) continue;
                     for (int sy = ya; sy < yb; sy = (sy & ~15) + 16) {
                         LevelChunkSection sec = c.getSection(c.getSectionIndex(sy));
-                        // only air, or no closed state in the palette: nothing in this section is closed
+                        // a section of only air, or with no closed state in its palette, holds nothing closed, so it is skipped
                         if (sec.hasOnlyAir() || !sec.maybeHas(kinds::closed)) continue;
                         int ey = Math.min(yb, (sy & ~15) + 16);
                         for (int gx = xa; gx < xb; gx++) {
@@ -330,7 +325,7 @@ public final class OrganicSurface {
                     }
                 }
             }
-            // Layer k grows only from layer k - 1: the blocks a pass over the whole volume would find, read from the frontier.
+            // layer k only grows from layer k - 1, so walking the frontier finds the same blocks as a pass over the whole volume
             for (int k = 2; k <= DEPTH && nf > 0; k++) {
                 nn = 0;
                 for (int f = 0; f < nf; f++) {
@@ -364,7 +359,6 @@ public final class OrganicSurface {
             return x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && layer[(x * ny + y) * nz + z] == k;
         }
 
-        /** 1..DEPTH for a block inside the corrupted crust, 0 otherwise. */
         int layer(int gx, int gy, int gz) {
             int v = layer[((gx - x0) * ny + gy - y0) * nz + gz - z0];
             return v == Byte.MAX_VALUE ? 0 : v;
@@ -374,7 +368,6 @@ public final class OrganicSurface {
             return kind[((gx - x0) * ny + gy - y0) * nz + gz - z0] == 1;
         }
 
-        // Open faces as bits (1 floor, 2 ceiling, 4 wall), only the ones the setting turns on.
         int faces(int gx, int gy, int gz) {
             int x = gx - x0, y = gy - y0, z = gz - z0, f = 0;
             if (FLOOR && open(x, y + 1, z)) f |= 1;
@@ -388,7 +381,7 @@ public final class OrganicSurface {
         }
     }
 
-    // Each state is classified once per chunk: the ground test reads a tag and the block's name.
+    // each state is judged once per chunk, since the ground test looks up the block's name in the registry
     private static final class Kinds {
         private final BlockState corrupted;
         private final Map<BlockState, Byte> seen = new IdentityHashMap<>();
@@ -416,7 +409,6 @@ public final class OrganicSurface {
         }
     }
 
-    /** The first reading beside the fast one, with the hot sections, every layer and every kind compared. */
     private static boolean sameCrust(ChunkAccess[] near, ChunkPos cp, int sections, boolean[] hot, Crust fast, int yLo, int yHi,
                                      int minY, int maxY, BlockState corrupted) {
         if (!Arrays.equals(hot, hot(near, sections, false))) return false;
@@ -429,13 +421,12 @@ public final class OrganicSurface {
         return true;
     }
 
-    /** The crust as first written, block by block with every pass over the whole volume, kept to check the fast one. */
+    /** This slow reading goes block by block over the whole volume, and is kept so the fast one can be checked against it. */
     private static final class FirstCrust {
         private final int x0, y0, z0, nx, ny, nz;
         private final boolean[] closed, ground;
         private final byte[] layer;
 
-        // A neighbour's corrupted blocks and the zone line still count as ground, so the order chunks load in changes nothing.
         FirstCrust(ChunkAccess[] near, ChunkPos cp, int yLo, int yHi, int minY, int maxY, BlockState corrupted) {
             x0 = cp.getMinBlockX() - DEPTH;
             y0 = yLo - DEPTH;
@@ -484,7 +475,6 @@ public final class OrganicSurface {
         return m != null && s >= 0 && s < m.blight.length && (bit < 0 ? m.blight[s] != 0 : (m.blight[s] >>> bit & 1) != 0);
     }
 
-    // Sections that hold blight, here or in a neighbour, and the ones beside them: null when there is none.
     private static boolean[] hot(ChunkAccess[] near, int sections, boolean byPalette) {
         boolean[] hot = new boolean[sections];
         boolean any = false;
@@ -502,7 +492,6 @@ public final class OrganicSurface {
     private static boolean sectionBlight(ChunkAccess c, boolean self, int s, boolean byPalette) {
         if (pending(c, self, s, -1)) return true;
         LevelChunkSection sec = c.getSection(s);
-        // a palette without the blight holds no quart of it
         if (byPalette && !sec.getBiomes().maybeHas(h -> h.is(OrganicBlight.BLIGHT))) return false;
         for (int i = 0; i < 64; i++) {
             if (sec.getNoiseBiome(i & 3, i >> 4, i >> 2 & 3).is(OrganicBlight.BLIGHT)) return true;

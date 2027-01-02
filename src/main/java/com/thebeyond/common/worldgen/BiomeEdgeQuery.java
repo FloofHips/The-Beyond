@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
-/** Distance from a block to the nearest block of another biome, by the game's own biome lookup (one instance per thread). */
+/** Each thread needs its own instance, since a query keeps its cursor and its last reads in fields. */
 public final class BiomeEdgeQuery {
 
     public enum Shape { HORIZONTAL, SPHERE }
@@ -72,7 +72,7 @@ public final class BiomeEdgeQuery {
         if (maxRadius < 0 || flat && (py < minY || py >= maxY)) return null;
         int cx = px >> 2, cy = py >> 2, cz = pz >> 2;
         int ox = px & 3, oy = py & 3, oz = pz & 3;
-        // blocks in one layer can only read two quart layers: (y - 2) >> 2 and the one above it
+        // blocks of one layer only read the quart layer at (y - 2) >> 2 and the one above it, so two layers are enough
         int baseY = flat ? ((py - 2) >> 2) - cy : 0;
         long best = (long) maxRadius * maxRadius + 1;
         int bx = 0, by = 0, bz = 0;

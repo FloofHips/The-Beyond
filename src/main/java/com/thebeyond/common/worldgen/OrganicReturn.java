@@ -37,14 +37,13 @@ import static com.thebeyond.common.worldgen.OrganicWorld.source;
 
 /** What a fire cleared grows back once it is out, its front walking in reverse after the bulbs' pause. */
 final class OrganicReturn {
-    // once the fire is out the corruption and the cleared network come back after the bulbs' pause, the front reversed
     static final int RETURN_PAUSE = 200, RETURN_STRETCH = 2;
 
     private OrganicReturn() {}
 
     static final class Return {
         final long fire, start;
-        // tick, QUART / TISSUE / CORRUPT, position (a quart for QUART), kept index * 2 + plant for CORRUPT
+        // an event is tick, kind, place (a quart for QUART) and, in a CORRUPT, the kept index times two, plus one for a plant
         final List<long[]> events;
         int next, quarts, tissue, ground;
 
@@ -56,7 +55,6 @@ final class OrganicReturn {
         }
     }
 
-    /** The clearing goes back to the organism: network, quarts, ground and plants regrow from its edge in toward the fire. */
     static void giveBack(ServerLevel level, OrganicLight.Bonfire b, long fire, long start) {
         OrganicLife.Data d = OrganicLife.Data.get(level);
         List<OrganicLight.Bonfire> others = new ArrayList<>();
@@ -132,7 +130,6 @@ final class OrganicReturn {
                 RETURN_STRETCH * top));
     }
 
-    /** Halo of the tissue that stands once the return is done: live or cleared, of a live part, out of the burning fires. */
     private static OrganicHalo.Field regrowing(ServerLevel level, long[] quarts, List<OrganicLight.Bonfire> others) {
         if (quarts.length == 0) return null;
         int qx0 = Integer.MAX_VALUE, qy0 = Integer.MAX_VALUE, qz0 = Integer.MAX_VALUE;

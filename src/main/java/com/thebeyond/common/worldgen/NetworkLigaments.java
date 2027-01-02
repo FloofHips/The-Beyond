@@ -14,7 +14,6 @@ abstract class NetworkLigaments extends NetworkGraph {
         super(g, st, cores, extVox, extD, extCoreD);
     }
 
-    /** Point at t (0 at the top): a pillar sways in two harmonics, a cable sags as a catenary, all of them with sagAll. */
     double[] ligPoint(double[] a, double[] b, double t) {
         double vx = b[0] - a[0], vy = b[1] - a[1], vz = b[2] - a[2];
         double h = Math.hypot(vx, vz), len = Math.sqrt(vx * vx + vy * vy + vz * vz);
@@ -35,7 +34,7 @@ abstract class NetworkLigaments extends NetworkGraph {
         return q;
     }
 
-    /** Ligament radius along t (0 at the upper end), or with flux the factor applied to the radius of the flow it carries. */
+    /** With flux on this is a factor and not a radius, since the flow already sets how thick the ligament is. */
     double profile(boolean pillar, double t) {
         if (st.bio().on()) return 1.0;
         if (st.flux()) {
@@ -50,7 +49,6 @@ abstract class NetworkLigaments extends NetworkGraph {
         return st.flux() ? Math.max(st.ligRMin(), flowRadius * profile) : profile;
     }
 
-    /** Tube radius from the normalized Tero conductivity: with flux the same law as the tree's flow. */
     double meshRadius(double d) {
         d = Math.max(d, 1e-9);
         if (st.flux()) return st.rTip() + (st.rMax() - st.rTip()) * Math.pow(d, 1 / st.nExp());
@@ -127,7 +125,7 @@ abstract class NetworkLigaments extends NetworkGraph {
         return true;
     }
 
-    /** Islands as 6-connected solid components, labelled from 1: only blocks touched by the flood get a label. */
+    /** The flood only starts from rock beside a graph node, so an island that no root can touch never gets a label. */
     OrganicIntIntMap islands() {
         OrganicIntIntMap labels = new OrganicIntIntMap(1 << 16);
         int next = 0;
@@ -175,12 +173,11 @@ abstract class NetworkLigaments extends NetworkGraph {
         return new double[]{nX[u] + 0.5, nY[u] + 0.5, nZ[u] + 0.5};
     }
 
-    /** Greedy Poisson-disk thinning of graph nodes, in shuffled order or by ascending priority. */
     int[] poisson(List<Integer> pts, double r, SplittableRandom rnd, double[] prio) {
         return poisson(pts, null, r, rnd, prio);
     }
 
-    /** rPer, aligned with pts, gives each point its own spacing (foraging). */
+    /** A point too close to one already kept is dropped, so the order they come in (shuffled or by prio) decides who stays. */
     int[] poisson(List<Integer> pts, double[] rPer, double r, SplittableRandom rnd, double[] prio) {
         Integer[] ord = new Integer[pts.size()];
         for (int i = 0; i < ord.length; i++) ord[i] = i;

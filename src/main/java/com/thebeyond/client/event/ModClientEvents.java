@@ -31,6 +31,7 @@ import com.thebeyond.client.renderer.ItemIconTextures;
 import com.thebeyond.common.block.blockentities.MirrorBlockEntity;
 import com.thebeyond.client.renderer.MirrorReflection;
 import com.thebeyond.common.block.blockentities.ProjectorBlockEntity;
+import com.thebeyond.common.entity.RiftEntity;
 import com.thebeyond.client.compat.DistantHorizonsCompat;
 import com.thebeyond.client.compat.ShaderCompatLib;
 import com.thebeyond.compat.sodium.client.SodiumSecondaryView;
@@ -118,6 +119,10 @@ public class ModClientEvents {
                 rm -> MirrorReflection.clearModelCache());
         event.registerReloadListener((ResourceManagerReloadListener)
                 rm -> ProjectorRenderer.clearModelCache());
+        event.registerReloadListener((ResourceManagerReloadListener) rm -> {
+            RiftSurfaces.release();
+            RiftPrograms.reload(rm);
+        });
     }
 
     @SubscribeEvent
@@ -148,6 +153,7 @@ public class ModClientEvents {
         EntityRenderers.register(BeyondEntityTypes.SIBLING.get(), SiblingRenderer::new);
         EntityRenderers.register(BeyondEntityTypes.RISING_BLOCK.get(), FallingBlockRenderer::new);
         EntityRenderers.register(BeyondEntityTypes.BRUBBLE.get(), BrubbleRenderer::new);
+        EntityRenderers.register(BeyondEntityTypes.RIFT.get(), RiftRenderer::new);
 
         ItemBlockRenderTypes.setRenderLayer(BeyondFluids.GELLID_VOID.get(), RenderType.cutoutMipped());
         ItemBlockRenderTypes.setRenderLayer(BeyondFluids.GELLID_VOID_FLOWING.get(), RenderType.cutoutMipped());
@@ -305,6 +311,35 @@ public class ModClientEvents {
                     DefaultVertexFormat.POSITION), BeyondShaders::setProjectorDepthMerge);
         } catch (Exception exception) {
             TheBeyond.LOGGER.error("The Beyond could not register internal shaders! :(", exception);
+        }
+        // the reload closes the old ones, and a shader that fails to load would leave them in use
+        BeyondShaders.setRiftFrame(null);
+        BeyondShaders.setRiftPlace(null);
+        BeyondShaders.setRiftSheet(null);
+        BeyondShaders.setRiftShard(null);
+        BeyondShaders.setRiftPicture(null);
+        BeyondShaders.setRiftPictureDraw(null);
+        try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "rendertype_rift_frame"),
+                    DefaultVertexFormat.POSITION), BeyondShaders::setRiftFrame);
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "rendertype_rift_place"),
+                    DefaultVertexFormat.POSITION), BeyondShaders::setRiftPlace);
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "rendertype_rift_sheet"),
+                    DefaultVertexFormat.POSITION), BeyondShaders::setRiftSheet);
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "rendertype_rift_shard"),
+                    DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP), BeyondShaders::setRiftShard);
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "rendertype_rift_picture"),
+                    DefaultVertexFormat.POSITION), BeyondShaders::setRiftPicture);
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                    ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "rendertype_rift_picture_draw"),
+                    DefaultVertexFormat.NEW_ENTITY), BeyondShaders::setRiftPictureDraw);
+        } catch (Exception exception) {
+            TheBeyond.LOGGER.error("The Beyond could not register the rift shaders", exception);
         }
     }
 
@@ -659,15 +694,18 @@ public class ModClientEvents {
         SnapshotTextures.clear();
         BlockCameraCapture.release();
         ItemIconTextures.release();
+        RiftSurfaces.release();
+        RiftShards.release();
         ProjectorDepthMap.clear();
     }
 
-    // a dimension change drops the old client level without setRemoved on its block entities, so they would stay listed
+    // a dimension change drops the old client level without telling its block entities and rifts, so they would stay listed
     @SubscribeEvent
     public static void onClientLevelUnload(LevelEvent.Unload event) {
         if (!event.getLevel().isClientSide()) return;
         MirrorBlockEntity.LOADED.removeIf(be -> be.getLevel() == event.getLevel());
         ProjectorBlockEntity.LOADED.removeIf(be -> be.getLevel() == event.getLevel());
+        RiftEntity.LOADED.removeIf(rift -> rift.level() == event.getLevel());
     }
 
     @SubscribeEvent
@@ -723,6 +761,28 @@ public class ModClientEvents {
         ItemIconTextures.runQueued();
     }
 
+    // ahead of the mirrors, which draw entities at this same stage
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void onRiftSurfacePaint(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
+            RiftSurfaces.paint(event.getCamera(), event.getModelViewMatrix(), event.getFrustum(), event.getPartialTick());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onRiftLightDraw(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_WEATHER && event.getLevelRenderer().getParticlesTarget() == null) {
+            RiftRenderer.drawLights();
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onRiftShardsDraw(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            RiftShards.draw(event);
+        }
+    }
+
     @SubscribeEvent
     public static void onMirrorReflectionCapture(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
@@ -775,9 +835,11 @@ public class ModClientEvents {
         }
         ProjectorDepthMap.captureEntitiesPostFinal(
                 event.getPartialTick().getGameTimeDeltaPartialTick(true));
+        RiftProjection.gather(event);
         ProjectorDeferredDecal.draw(
                 event.getProjectionMatrix(), event.getModelViewMatrix(),
                 ShaderCompatLib.isShaderPackActive());
+        RiftProjection.draw(event);
     }
 
     @SubscribeEvent

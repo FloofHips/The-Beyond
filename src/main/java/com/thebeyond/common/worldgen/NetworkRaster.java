@@ -9,13 +9,12 @@ import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 
-/** Radii from the flow, then the voxels stamped along the network. */
 abstract class NetworkRaster extends NetworkPruning {
     NetworkRaster(Grid g, Settings st, List<Core> cores, int[] extVox, float[] extD, double extCoreD) {
         super(g, st, cores, extVox, extD, extCoreD);
     }
 
-    /** Loops near food (Bebber 2007): two branches join through clear air where going round is loopK times the shortcut. */
+    /** Fungi close loops near their food (Bebber 2007), so branches join where the way round is over loopK times the shortcut. */
     List<int[]> foodLoops() {
         Bio b = st.bio();
         List<int[]> out = new ArrayList<>();
@@ -120,7 +119,7 @@ abstract class NetworkRaster extends NetworkPruning {
             rtree = collars(rtree, nCol);
             if (st.bio().comp() == 2) figBundle(rtree);
         }
-        // chain smoothing, never into rock
+        // each chain is smoothed, but a node that would land inside rock stays where it was
         List<List<Integer>> kidsOf = new ArrayList<>();
         for (int i = 0; i < m; i++) kidsOf.add(new ArrayList<>());
         for (int i = 0; i < m; i++) {
@@ -260,7 +259,7 @@ abstract class NetworkRaster extends NetworkPruning {
         return out.result(nodes, owner, organs);
     }
 
-    /** Thins roots above a dead organ to the flow they keep (Murray's law, foods alone on a mesh), dropping any under STARVED. */
+    /** Roots above a dead organ thin down to the flow they keep (Murray's law), and those left with almost none are dropped. */
     void atrophy(double[] dem, Integer[] deep, double[] rtree) {
         boolean[] organ = new boolean[m], dead = new boolean[m];
         int organs = 0;
@@ -305,7 +304,6 @@ abstract class NetworkRaster extends NetworkPruning {
         return starved != null && starved[i];
     }
 
-    /** Bulbs in node order, nuclei first, as ORGAN floats each (the flow share is the sub's flow over its nucleus's). */
     float[] organs() {
         List<Integer> list = new ArrayList<>();
         for (int i = 0; i < m; i++) {
@@ -326,7 +324,7 @@ abstract class NetworkRaster extends NetworkPruning {
         return out;
     }
 
-    /** Flux radius: tips and subs weigh 1 / (1 + d / fluxL0) up to their nucleus, a cross-cell link the nuclei's exchange. */
+    /** A root grows as thick as the tips and subs that it feeds, where those farther from the nucleus count for less. */
     void fluxRadius(double[] dem, Integer[] deep, double[] rtree) {
         Map<Integer, Integer> nuc = new HashMap<>();
         for (int i = 0; i < m; i++) {
@@ -380,7 +378,7 @@ abstract class NetworkRaster extends NetworkPruning {
         if (sb.length() > 0) report.append(" | nuclei apart").append(sb);
     }
 
-    /** Flux radius with the link capped at its anchor, thickness moving to old parts and cords thicker on poor ground. */
+    /** Organism setups use this one, since their old parts gain thickness and their cords grow thicker on poor ground. */
     void fluxRadius5(double[] dem, Integer[] deep, double[] rtree) {
         Bio b = st.bio();
         Map<Integer, Integer> nuc = new TreeMap<>();
@@ -406,7 +404,7 @@ abstract class NetworkRaster extends NetworkPruning {
             apart.put(c, dn[i] - from);
             java.util.Collections.reverse(cam);
             if (a < 0 && top != i && kind[top] == K_CROSS) {
-                // parent grown in another box: the trunk point the link leaves from is the anchor
+                // the parent grew in another box, so the trunk point that this link leaves from stands in as its anchor
                 cam.remove(0);
                 cross[top] = false;
                 a = top;
@@ -571,7 +569,7 @@ abstract class NetworkRaster extends NetworkPruning {
         if (sb.length() > 0) report.append(" | nuclei apart").append(sb);
     }
 
-    /** Junction collars: a root swells to fj of the thickest root there, by ko to kc of a bulb, fading over zj radii. */
+    /** Roots swell where they meet a thicker root or a bulb, as real ones do, and the swelling fades over zj radii. */
     double[] collars(double[] rtree, int[] nCol) {
         Bio b = st.bio();
         List<List<Integer>> kidsOf = new ArrayList<>();
@@ -653,7 +651,7 @@ abstract class NetworkRaster extends NetworkPruning {
         return out;
     }
 
-    /** Fig bundle: a long pillar chain shares its cross-section with the twisted companion (summed area of one). */
+    /** A long pillar gives part of its cross-section to the root wound around it, so both together are as thick as one. */
     void figBundle(double[] rtree) {
         List<List<Integer>> kidsOf = new ArrayList<>();
         for (int i = 0; i < m; i++) kidsOf.add(new ArrayList<>());
@@ -685,7 +683,6 @@ abstract class NetworkRaster extends NetworkPruning {
         }
     }
 
-    /** Fig companion: an aerial root wound around the pillar, leaving and arriving beside it, sharing its cross-section. */
     boolean figHelix(Stamp out, double[] a, double[] b, double len, double rb, double ps, double d0) {
         double rm = Math.sqrt(1 - st.bio().compPhi()) * ligR(1.0, rb);
         double rc = Math.max(st.rTip(), Math.sqrt(st.bio().compPhi()) * ligR(1.0, rb));
@@ -756,7 +753,7 @@ abstract class NetworkRaster extends NetworkPruning {
         return count;
     }
 
-    /** Support roots at both ends of every ligament, and a companion strand beside long pillars that merges midway. */
+    /** A ligament would end bare on the rock, so support roots fan out at both ends and a long pillar gets a second strand. */
     int[] fans(Stamp out) {
         Map<String, double[]> unique = new TreeMap<>();
         for (double[] l : ligs) {
@@ -887,7 +884,7 @@ abstract class NetworkRaster extends NetworkPruning {
         else out.stalk(px[i], base, pz[i], r, h, dn[i]);
     }
 
-    /** Voxel writer: spheres per sample, nearest network distance kept, the higher kind wins (film never overwrites). */
+    /** Spheres overlap along a root, so a block keeps its nearest network distance and the higher kind, and film never wins. */
     final class Stamp {
         final OrganicIntIntMap slot = new OrganicIntIntMap(1 << 14);
         int count;
@@ -932,7 +929,6 @@ abstract class NetworkRaster extends NetworkPruning {
             }
         }
 
-        /** Half ellipsoid standing on the floor at base: radius r across, h tall. */
         void dome(double x, int base, double z, double r, double h, double d) {
             int rq = (int) Math.round(r * 2), R = (int) Math.ceil(r), H = (int) Math.ceil(h);
             int cx = (int) Math.floor(x), cz = (int) Math.floor(z);
@@ -946,7 +942,6 @@ abstract class NetworkRaster extends NetworkPruning {
             }
         }
 
-        /** A head of radius r on a stalk, h tall to the head's middle, like a sporangium. */
         void stalk(double x, int base, double z, double r, double h, double d) {
             int rq = (int) Math.round(r * 2), cx = (int) Math.floor(x), cz = (int) Math.floor(z);
             double rs = Math.max(0.75, 0.35 * r);
@@ -994,7 +989,7 @@ abstract class NetworkRaster extends NetworkPruning {
                     null, null, null, "", nodes, false, owner, organs, Arrays.copyOf(thick, count));
         }
 
-        /** Nearest bulb through the stamped tissue, or the nearest centre for tissue no bulb reaches through it. */
+        /** Distance runs along the tissue, so a block goes to the bulb that feeds it, and a loose one to the nearest centre. */
         int[] owners(float[] organs) {
             int n = organs.length / ORGAN;
             int[] own = new int[count];

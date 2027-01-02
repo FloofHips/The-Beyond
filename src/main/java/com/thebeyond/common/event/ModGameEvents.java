@@ -3,6 +3,7 @@ package com.thebeyond.common.event;
 import com.thebeyond.TheBeyond;
 import com.thebeyond.common.entity.BrubbleEntity;
 import com.thebeyond.common.entity.TotemOfRespiteEntity;
+import com.thebeyond.common.entity.util.rift.RiftSpawner;
 import com.thebeyond.common.item.AnchorLeggingsItem;
 import com.thebeyond.common.awareness.*;
 import com.thebeyond.common.network.GatedStructuresSyncPayload;
@@ -44,6 +45,7 @@ import net.neoforged.neoforge.event.entity.living.*;
 import net.neoforged.neoforge.event.entity.player.CriticalHitEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
+import net.neoforged.neoforge.event.level.ModifyCustomSpawnersEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -55,7 +57,6 @@ import java.util.Set;
 import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 
-/** Gameplay event handlers that run on both sides - keep off the client-only bus so dedicated servers fire them too. */
 @EventBusSubscriber(modid = TheBeyond.MODID)
 public class ModGameEvents {
 
@@ -63,7 +64,7 @@ public class ModGameEvents {
     private static final String TAG_TOTEM_ITEMS = "the_beyond:totemItems";
 
     private static RefugeChunkData getChunkData(ServerLevel level, BlockPos pos) {
-        // never force-load, a recursive load in runAllUpdates throws, and an unloaded chunk has no refuge anyway
+        // never force-load here, since a load inside DistanceManager.runAllUpdates changes the set it is iterating and throws
         ChunkAccess chunk = level.getChunkSource().getChunk(pos.getX() >> 4, pos.getZ() >> 4, false);
         if (chunk != null) {
             RefugeChunkData data = chunk.getData(BeyondAttachments.REFUGE_DATA);
@@ -72,7 +73,6 @@ public class ModGameEvents {
                 return data;
             }
         }
-        // For sub-levels the refuge data lives at the remote plot's storage offset.
         BlockPos stored = com.thebeyond.api.compat.BeyondCompatHooks.storedForVisible(level, pos);
         if (stored != null) {
             ChunkAccess sChunk = level.getChunkSource().getChunk(stored.getX() >> 4, stored.getZ() >> 4, false);
@@ -81,7 +81,6 @@ public class ModGameEvents {
         return chunk == null ? null : chunk.getData(BeyondAttachments.REFUGE_DATA);
     }
 
-    // attachments are not synced, so the known set is re-sent on login, respawn and dimension change
     @SubscribeEvent
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) syncAwarenessTo(sp);
@@ -115,6 +114,11 @@ public class ModGameEvents {
         if (sp.tickCount % 20 != 0) return;
         //TODO uncomment once we add new stuff!
         //HiddenContentFilter.discoverNearby(sp);
+    }
+
+    @SubscribeEvent
+    public static void onCustomSpawners(ModifyCustomSpawnersEvent event) {
+        event.addCustomSpawner(new RiftSpawner());
     }
 
     @SubscribeEvent

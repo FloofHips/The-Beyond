@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** The order in which a hand-lit bonfire's light clears the light-shy network in its clearing. */
 public final class OrganicClean {
     public static final int TICKS = Math.max(1, Integer.getInteger("beyond.sub.org.clean.ticks", 100));
     public static final boolean REGROW = Boolean.getBoolean("beyond.sub.org.regrow");
@@ -32,7 +31,6 @@ public final class OrganicClean {
 
     public record Plan(List<Step> steps, List<Exposure> exposures, int maxPerTick) {}
 
-    /** The steps for the network blocks inside one clearing, given by position, kind and owner id (-1 for none). */
     public static Plan plan(OrganicLight.Bonfire fire, long[] pos, byte[] kind, int[] owner, long seed) {
         int n = pos.length;
         Map<Long, Integer> at = new HashMap<>(n * 2);
@@ -85,7 +83,6 @@ public final class OrganicClean {
         return new Plan(steps, ex, top);
     }
 
-    /** A hand-lit bonfire went out: with regrow on, the network it cleared would grow back from here. */
     public static void onBonfireOut(ServerLevel level, BlockPos fire) {
         if (REGROW && OrganicExperiment.ON) TheBeyond.LOGGER.info("ORG regrow hook: bonfire out at {}", fire.toShortString());
     }

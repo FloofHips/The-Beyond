@@ -19,7 +19,6 @@ final class OrganicLevelState {
 
     final List<OrganicFire.Cleaning> cleanings = new ArrayList<>();
     final Set<Long> pending = new HashSet<>();
-    // bulbs a live flame keeps exposed, packed as cell and organ, to close them once it burns out
     final Set<long[]> flames = new HashSet<>();
     final List<OrganicDeath.Withering> witherings = new ArrayList<>();
     final Set<Long> atrophyDue = new HashSet<>();
@@ -30,7 +29,6 @@ final class OrganicLevelState {
     final Set<Long> biomeDirty = new HashSet<>();
     long biomeSent = Long.MIN_VALUE;
     int biomeCalls, biomeSends, biomeChunks;
-    // the trace logs onTick's time per tick every 200 ticks when any of them had work, with the slowest tick of each part
     private static final String[] PARTS = {"fronts", "witherings", "pending", "returns", "returning", "heal", "releasing",
             "atrophy", "flush"};
     private final long[] tickNs = new long[200], partMax = new long[PARTS.length];

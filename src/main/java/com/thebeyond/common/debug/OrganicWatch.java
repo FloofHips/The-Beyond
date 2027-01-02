@@ -16,7 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 
-/** Records every network block the painter writes or skips, and who writes over it later (org_watch.txt). */
+/** A later feature may write over a network block, so with {@code beyond.sub.org.watch} on this class lists who did it. */
 public final class OrganicWatch {
     public static final boolean ACTIVE = Boolean.getBoolean("beyond.sub.org.watch");
     private static final Long2ObjectOpenHashMap<Block> PAINTED = new Long2ObjectOpenHashMap<>();

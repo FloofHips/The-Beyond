@@ -37,7 +37,6 @@ public class Lang extends LanguageProvider {
         Set<Block> blocks = BuiltInRegistries.BLOCK.stream().filter(i -> TheBeyond.MODID.equals(BuiltInRegistries.BLOCK.getKey(i).getNamespace()))
                 .collect(Collectors.toSet());
 
-        // the block's own key, since blocks without an item would read as Air through asItem()
         blocks.forEach(block -> {
             String key = BuiltInRegistries.BLOCK.getKey(block).toString();
             if (key.equals("the_beyond:gellid_void_block")) {
@@ -54,7 +53,6 @@ public class Lang extends LanguageProvider {
 
         effects.forEach(effect -> add(effect, getName(effect.getDescriptionId())));
 
-        // the deafening potion names live in vanilla's potion key namespace
         add("item.minecraft.potion.effect.deafening", "Potion of Deafening");
         add("item.minecraft.splash_potion.effect.deafening", "Splash Potion of Deafening");
         add("item.minecraft.lingering_potion.effect.deafening", "Lingering Potion of Deafening");
@@ -90,7 +88,6 @@ public class Lang extends LanguageProvider {
             }
         });
 
-        // a safety net for entities missing from the registry at datagen, duplicates are skipped
         safeAdd("entity.the_beyond.lantern", "Lantern");
         safeAdd("entity.the_beyond.abyssal_nomad", "Abyssal Nomad");
         safeAdd("entity.the_beyond.totem_of_respite", "Totem of Respite");
@@ -101,6 +98,7 @@ public class Lang extends LanguageProvider {
         safeAdd("entity.the_beyond.knockback_seed", "Knockback Seed");
         safeAdd("entity.the_beyond.poison_seed", "Poison Seed");
         safeAdd("entity.the_beyond.unstable_seed", "Unstable Seed");
+        safeAdd("entity.the_beyond.rift", "Rift");
         safeAdd("entity.the_beyond.rising_block", "Rising Block");
         safeAdd("entity.the_beyond.brubble", "Brubble");
         safeAdd("entity.the_beyond.bauble", "Bauble");
@@ -132,7 +130,7 @@ public class Lang extends LanguageProvider {
         add(BeyondTags.MIRRORS, "Mirrors");
         add(BeyondTags.ROOTS, "Roots");
 
-        // GUI titles + projector/refuge button labels (block/item names are generated from the registry above)
+        // titles, labels and messages shown on screen, while the names of blocks and items come from the registry above
         add("container.the_beyond.camera", "Camera");
         add("container.the_beyond.projector", "Projector");
         add("screen.the_beyond.projector.rotate", "Rotate");
@@ -480,11 +478,11 @@ public class Lang extends LanguageProvider {
         add("the_beyond.config.clamp_lightmap", "Clamp lightmap");
         add("the_beyond.config.enable_custom_sky", "Custom sky");
         add("the_beyond.config.enable_swirling_clouds", "Swirling main island clouds");
+        add("the_beyond.config.rift_detail", "Rift interior detail");
         add("the_beyond.config.raise_dh_vertical_quality", "Raise Distant Horizons vertical quality in the End");
         add("the_beyond.config.mirror_occlusion_model_based", "Mirror occlusion model based");
     }
 
-    /** Keys already added, so a duplicate is skipped instead of LanguageProvider throwing. */
     private final Set<String> addedKeys = new java.util.HashSet<>();
 
     @Override

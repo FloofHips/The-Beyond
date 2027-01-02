@@ -12,7 +12,6 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
-/** /beyondorg break x y z breaks a block the way a player does, so the break hooks run on a server without one. */
 @EventBusSubscriber(modid = TheBeyond.MODID)
 public final class OrganicDebugCommand {
     private OrganicDebugCommand() {}

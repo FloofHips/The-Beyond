@@ -16,6 +16,7 @@ import com.thebeyond.client.renderer.FboTexture;
 import com.thebeyond.client.renderer.MirrorReflection;
 import com.thebeyond.common.block.MirrorBlock;
 import com.thebeyond.common.block.blockentities.MirrorBlockEntity;
+import com.thebeyond.common.entity.RiftEntity;
 import com.thebeyond.common.registry.BeyondRenderTypes;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
@@ -487,6 +488,8 @@ public final class MirrorSableRenderer implements BlockEntityRenderer<MirrorBloc
                 visible.add(e);
             }
         }
+        visible.sort(Comparator.comparingDouble(
+                e -> e instanceof RiftEntity ? -e.position().dot(normal) : Double.NEGATIVE_INFINITY));
         return visible;
     }
 

@@ -101,7 +101,7 @@ public class ProjectorRenderer implements BlockEntityRenderer<ProjectorBlockEnti
     private static final int DRAW_DEFERRED = 1, DRAW_NO_ITEMS = 2, DRAW_UNLIT = 3, DRAW_NO_SURFACE = 4, DRAW_NO_SLOTS = 5,
             DRAW_NO_TEXTURE = 6, DRAW_OK = 7, DIAG_DRAW_CAP = 12;
 
-    static final double MAX_THROW = 16.0;
+    public static final double MAX_THROW = 16.0;
     private static final double SURFACE_EPS = 0.003;
     private static final int FULL_BRIGHT = 15728880;
     private static final int CONFORM_GRID = 4;

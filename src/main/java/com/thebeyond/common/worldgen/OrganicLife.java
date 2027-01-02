@@ -20,7 +20,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.LongPredicate;
 
-/** An organism's bulbs over game time, the light that exposes them, breaking, dying and healing. */
 public final class OrganicLife {
     public static final byte ALIVE = 0, REGROWN = 1, BROKEN = 2;
     public static final double DEATH = Double.parseDouble(System.getProperty("beyond.sub.org.bulb.death", "0.5"));
@@ -35,7 +34,7 @@ public final class OrganicLife {
             "slime_mold=1,fungus=0.5,root=0.2,strangler_fig=0.2"), "bulb speed");
     private static final double SPEED_OTHER = 0.5;
 
-    /** A nucleus's death: SUBS_FIRST waits for every sub, CASCADE takes the subs not grafted elsewhere, SPLIT spares them. */
+    /** CASCADE lets a dead nucleus take its ungrafted subs along, SPLIT spares them, SUBS_FIRST keeps it shut until they die. */
     public enum Death { SUBS_FIRST, CASCADE, SPLIT }
 
     private static final Map<String, Death> DEATHS = deaths(System.getProperty("beyond.sub.org.death",
@@ -65,7 +64,7 @@ public final class OrganicLife {
         return d == null ? Death.SUBS_FIRST : d;
     }
 
-    /** Live share of the subs' flow above which they keep their nucleus shut: 0 waits for every sub, 1 never shields. */
+    /** The nucleus is shut while live subs carry over this share of the flow, so 0 waits for every sub and 1 never shields. */
     public static double shield(String setup) {
         return OrganicPresets.number(setup, "bulb.shield", SHIELDS, SHIELD_OTHER);
     }
@@ -106,15 +105,12 @@ public final class OrganicLife {
         return Map.copyOf(out);
     }
 
-    /** What a break did: whether it was taken, whether it gives material, whether the bulb died and if it was the nucleus. */
     public record Hit(boolean taken, boolean material, boolean organDied, boolean organismDied) {
         static final Hit REFUSED = new Hit(false, false, false, false);
     }
 
-    /** A regrown block: the organ and the block. */
     public record Growth(int organ, long pos) {}
 
-    /** One bulb: its blocks from the centre out, each alive, regrown (it drops nothing) or broken. */
     public static final class Organ {
         public final boolean nucleus;
         final long[] pos;
@@ -127,7 +123,7 @@ public final class OrganicLife {
         double nextAt = Double.NaN, reserve;
         private Map<Long, Integer> index;
 
-        /** Blocks are sorted by distance to the centre (then by position), the order they grow back in. The first is the core. */
+        /** A bulb grows back from the centre out, so its blocks are sorted by their distance to it and the first is the core. */
         public Organ(boolean nucleus, double cx, double cy, double cz, long[] blocks, double flow) {
             this.nucleus = nucleus;
             this.flow = flow;
@@ -175,7 +171,7 @@ public final class OrganicLife {
             t.putLongArray("pos", pos.clone());
             t.putByteArray("state", state.clone());
             t.putInt("core", core);
-            // NaN is left out, a NaN tag never equals itself
+            // NaN is left out, since a NaN tag never equals itself
             if (!Double.isNaN(flow)) t.putDouble("flow", flow);
             t.putBoolean("dead", dead);
             t.putBoolean("bonfire", bonfire);
@@ -218,12 +214,11 @@ public final class OrganicLife {
             return index;
         }
 
-        /** Light with no end of its own: a lit bonfire around it, or any strong light at a bulb that flees the light. */
+        /** A lit bonfire has no set end, nor has strong light on a bulb that flees it, so no tick tells when it goes dark. */
         boolean open(boolean shy) {
             return bonfire || (shy && light);
         }
 
-        /** The tick from which the bulb is dark, MAX_VALUE while an open light lasts. */
         long litUntil(boolean shy) {
             return open(shy) ? Long.MAX_VALUE : Math.max(flameUntil, openEnd);
         }
@@ -243,7 +238,6 @@ public final class OrganicLife {
             return alive == pos.length || (nucleus && reserve < 1);
         }
 
-        /** The broken block nearest the centre that touches live tissue of this bulb and has room to grow. */
         int candidate(LongPredicate canGrow) {
             for (int i = 0; i < pos.length; i++) {
                 if (state[i] != BROKEN || !touchesLife(i)) continue;
@@ -288,7 +282,7 @@ public final class OrganicLife {
         }
     }
 
-    /** One organism: its nucleus and subs. Untouched organisms are not kept, the world generated them whole. */
+    /** Only organisms that were touched are kept here, since the others still stand as the world generated them. */
     public static final class Organism {
         public final long cell;
         public final String setup;
@@ -297,7 +291,6 @@ public final class OrganicLife {
         Death death;
         double shield;
         private final boolean[] nucleus;
-        // organs a nucleus's death killed before their chunks were seen
         private final boolean[] killed;
         private final double[] flow, flowNorm;
 
@@ -305,7 +298,7 @@ public final class OrganicLife {
             this(cell, setup, organs, nuclei(organs), flows(organs));
         }
 
-        /** Organs not seen yet are null: they count as alive and closed until their chunks load and fill them in. */
+        /** An organ whose chunks have not loaded yet is null here, and it counts as alive and closed until they fill it in. */
         public Organism(long cell, String setup, Organ[] organs, boolean[] nucleus, double[] flow) {
             this.cell = cell;
             this.setup = setup;
@@ -342,7 +335,6 @@ public final class OrganicLife {
             return organs.length;
         }
 
-        /** The organ, or null while its chunks have not been seen. */
         public Organ organ(int o) {
             return organs[o];
         }
@@ -355,7 +347,6 @@ public final class OrganicLife {
             return organs[o] != null;
         }
 
-        /** Fills in an organ first seen now, built with the same nucleus flag and flow as the table gave. */
         public void fill(int o, Organ g) {
             if (organs[o] != null) return;
             organs[o] = g;
@@ -378,7 +369,6 @@ public final class OrganicLife {
             return organs[o] == null ? killed[o] : organs[o].dead;
         }
 
-        /** Alive while the nucleus lives, or while any sub lives once its death rule lets subs outlive it. */
         public boolean alive() {
             boolean sub = false;
             for (int o = 0; o < organs.length; o++) {
@@ -403,7 +393,6 @@ public final class OrganicLife {
             return fed(-1);
         }
 
-        /** Live share of the subs' flow, each weighing its flow (1 when unknown), unseen subs and organ also counted alive. */
         double fed(int also) {
             double all = 0, live = 0;
             for (int o = 0; o < organs.length; o++) {
@@ -438,7 +427,7 @@ public final class OrganicLife {
             return hit(o, p, now, false);
         }
 
-        /** With force the block is taken even if closed: something other than a player's hand removed it. */
+        /** With force a closed bulb loses the block too, since something other than a player's hand already took it. */
         public Hit hit(int o, long p, long now, boolean force) {
             Organ g = organs[o];
             if (g == null || g.dead || (!force && !breakable(o, now))) return Hit.REFUSED;
@@ -474,7 +463,6 @@ public final class OrganicLife {
             changed(g, before, wasOpen, now);
         }
 
-        /** A live flame on the bulb burns until then, a second flame only lengthens it. */
         public void setFlame(int o, long until, long now) {
             Organ g = organs[o];
             if (g == null) return;
@@ -489,7 +477,7 @@ public final class OrganicLife {
             if (g.litUntil(shy) != before) g.nextAt = Double.NaN;
         }
 
-        /** Heals every bulb up to now, one block per event, in events that do not depend on how the time was split. */
+        /** Each block heals at a time of its own, so the result is the same however the waiting was split. */
         public List<Growth> advance(long now, LongPredicate canGrow) {
             List<Growth> out = new ArrayList<>();
             double speed = speed(setup);
@@ -549,7 +537,6 @@ public final class OrganicLife {
         }
     }
 
-    /** The organisms players have touched by cell, the bonfires lit by hand and the bulbs each bonfire's light exposes. */
     public static final class Data extends SavedData {
         public static final String NAME = "the_beyond_org_life";
         final Map<Long, Organism> organisms = new TreeMap<>();

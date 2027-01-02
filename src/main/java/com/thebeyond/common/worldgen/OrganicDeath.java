@@ -38,7 +38,6 @@ import static com.thebeyond.common.worldgen.OrganicWorld.ownerAt;
 import static com.thebeyond.common.worldgen.OrganicWorld.refresh;
 import static com.thebeyond.common.worldgen.OrganicWorld.set;
 
-/** A bulb's wounds and death, the wither of a dead part, and the atrophy of the roots that fed it. */
 public final class OrganicDeath {
     static final int ATROPHIED = -2;
     private static final int ATROPHY_TICKS = 3 * WITHER;
@@ -61,7 +60,7 @@ public final class OrganicDeath {
         }
     }
 
-    /** A bulb block left the world by any means but the organism's own edits (OrganicWorld.set): a hit on its organ. */
+    /** A bulb block can also go by an explosion or another mod, so any loss the organism did not cause itself counts as a hit. */
     public static void bulbRemoved(ServerLevel level, BlockPos pos) {
         if (applying || !active(level)) return;
         long[] at = ownerAt(level, pos);
@@ -97,7 +96,6 @@ public final class OrganicDeath {
         }
     }
 
-    /** The nucleus died: SUBS_FIRST or a lone nucleus withers whole, SPLIT only its own part, CASCADE every sub not grafted. */
     private static void nucleusDied(ServerLevel level, OrganicLife.Organism org, int nucleus, long now) {
         if (!org.alive() || org.death == OrganicLife.Death.SUBS_FIRST) {
             wither(level, org, WHOLE, now);
@@ -128,7 +126,7 @@ public final class OrganicDeath {
                 grafted, doomed);
     }
 
-    /** Subs whose live tissue touches the live tissue of another organism in the loaded chunks, where roots fuse. */
+    /** A sub whose live tissue touches another organism is grafted to it, so it can outlive its own nucleus. */
     private static Set<Integer> grafted(ServerLevel level, OrganicLife.Organism org) {
         Set<Integer> out = new HashSet<>();
         float[] t = TABLES.get(org.cell);
@@ -176,7 +174,6 @@ public final class OrganicDeath {
         return out;
     }
 
-    /** The dead organ's part (or the whole organism for WHOLE) withers in the loaded chunks, from the bulb outward. */
     private static void wither(ServerLevel level, OrganicLife.Organism org, int organ, long now) {
         DEAD.computeIfAbsent(org.cell, c -> ConcurrentHashMap.newKeySet()).add(organ);
         float[] t = TABLES.get(org.cell);
@@ -272,7 +269,7 @@ public final class OrganicDeath {
         return true;
     }
 
-    /** Whether the organism's atrophy drops this live block, asking for the atrophy to be grown when it is not yet. */
+    /** An atrophy that has not grown yet is only asked for here, so the block counts as kept until it is ready. */
     static boolean atrophied(ServerLevel level, OrganicTissue.Held h, int i, int x, int y, int z) {
         long cell = h.cell(i);
         Set<Integer> dead = DEAD.get(cell);
@@ -285,7 +282,6 @@ public final class OrganicDeath {
         return OrganicGrowth.lostNow(cell, dead, x, y, z);
     }
 
-    /** Grows the atrophy of a living organism's dead organs off the server thread, then withers what it lost. */
     static void startAtrophy(ServerLevel level, long cell) {
         OrganicLife.Organism org = OrganicLife.Data.get(level).organisms.get(cell);
         Set<Integer> dead = DEAD.get(cell);
@@ -303,7 +299,6 @@ public final class OrganicDeath {
     }
 
 
-    /** Withers what the thinner roots lost, far end first back to the live network, and the corruption only it held recedes. */
     private static void applyAtrophy(ServerLevel level, OrganicLife.Organism org, Atrophy a) {
         float[] t = TABLES.get(org.cell);
         if (!org.alive() || t == null || a.gone().length == 0 || !a.dead().equals(DEAD.getOrDefault(org.cell, Set.of()))) return;

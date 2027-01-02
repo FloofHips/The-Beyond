@@ -69,10 +69,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
-/** The organic network's switches and block palette, shared by its painter, growth, terrain and zone line. */
 public final class OrganicExperiment {
     public static final String STYLE = System.getProperty("beyond.sub.org", "");
-    // the biomes whose cells grow an organism (any mod's biome ids, comma list), none unless configured
+    // no organism grows until this lists the biomes it may live in, as ids of any mod split by commas
     static final Set<ResourceKey<Biome>> HOME = Set.copyOf(Arrays.stream(System.getProperty("beyond.sub.org.habitat", "")
             .split(",")).map(String::trim).filter(x -> !x.isEmpty())
             .map(x -> ResourceKey.create(Registries.BIOME, ResourceLocation.parse(x))).toList());
@@ -100,7 +99,6 @@ public final class OrganicExperiment {
 
     private OrganicExperiment() {}
 
-    /** A voxel's own block with its distance band, or with blocks=vanilla a vanilla palette (terracotta, glazed in rock). */
     static BlockState state(byte k, float d, boolean exposed) {
         int band = 0;
         while (band < BAND_TOP.length && d >= BAND_TOP[band]) band++;
@@ -130,7 +128,6 @@ public final class OrganicExperiment {
         return b instanceof OrganicTissueBlock || b instanceof OrganicFilmBlock || b instanceof OrganicBulbBlock;
     }
 
-    /** MIXED draws the style per cell from the seed, MESH_SHARE of the cells as slime mold. */
     static OrganicNetwork.Style style(SubSites.Cell c) {
         String s = STYLE.toUpperCase(Locale.ROOT);
         if (!s.equals("MIXED")) return OrganicNetwork.Style.valueOf(s);

@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Pruning the branches that lead nowhere. */
 abstract class NetworkPruning extends NetworkFringe {
     NetworkPruning(Grid g, Settings st, List<Core> cores, int[] extVox, float[] extD, double extCoreD) {
         super(g, st, cores, extVox, extD, extCoreD);

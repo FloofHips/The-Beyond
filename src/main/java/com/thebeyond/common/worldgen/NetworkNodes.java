@@ -7,7 +7,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** The network nodes, their joins and fusions with the own organism and the parent cell. */
 abstract class NetworkNodes extends NetworkPaths {
     NetworkNodes(Grid g, Settings st, List<Core> cores, int[] extVox, float[] extD, double extCoreD) {
         super(g, st, cores, extVox, extD, extCoreD);
@@ -40,7 +39,6 @@ abstract class NetworkNodes extends NetworkPaths {
         return m++;
     }
 
-    /** Joins graph nodes as a chain of network nodes from base, and a hop longer than a block is a ligament curve. */
     int join(List<Integer> path, int ci, int base, byte k, double endWeight) {
         int prev = base, n0 = m;
         double d = dn[base];
@@ -48,6 +46,7 @@ abstract class NetworkNodes extends NetworkPaths {
         for (int u : path) {
             double[] q = center(u);
             double L = dist(q, pp);
+            // neighbours are at most 1.73 apart, so any longer hop is drawn as a ligament
             if (L > 1.8) {
                 double[] a = pp, b = q;
                 boolean swap = swapEnds(a, b);
@@ -78,7 +77,7 @@ abstract class NetworkNodes extends NetworkPaths {
 
     record Link(List<Integer> path, int src, double cost) {}
 
-    /** Joins a stray colony or far sub to its organism within fusD, over the substrate when it can, else through clear air. */
+    /** A stray colony still belongs to its organism, so it is joined within fusD over the ground or else through the air. */
     int fuseOwn(int ci, List<Integer> colonyRoots, List<Integer> far) {
         double D = st.bio().fusD();
         if (!st.bio().on() || D <= 0 || (colonyRoots.isEmpty() && far.isEmpty())) return 0;
@@ -93,7 +92,7 @@ abstract class NetworkNodes extends NetworkPaths {
         boolean[] organ = new boolean[m];
         OrganicSpatialHash net = new OrganicSpatialHash(4);
         for (int i = 0; i < m; i++) {
-            // in the slime mold only a live tube is the organism, a dead one is a trail of film
+            // in a slime mold only live tubes count as the organism, since a dead one is just the film it left behind
             organ[i] = cellOf[i] == ci && !roots.contains(top[i]) && (st.style() != Style.MESH || live.contains(i) || via[i]
                     || kind[i] == K_CORE || kind[i] == K_SUB);
             if (organ[i]) net.add(i, px[i], py[i], pz[i]);
@@ -183,7 +182,6 @@ abstract class NetworkNodes extends NetworkPaths {
         return 0;
     }
 
-    /** Cost of the hop a to b as the search walks it (graph neighbours or a ligament). */
     double hopCost(Search s, int a, int b) {
         int dy = nY[b] - nY[a];
         if (Math.abs(nX[b] - nX[a]) <= 1 && Math.abs(dy) <= 1 && Math.abs(nZ[b] - nZ[a]) <= 1) {
@@ -196,7 +194,7 @@ abstract class NetworkNodes extends NetworkPaths {
         return Double.POSITIVE_INFINITY;
     }
 
-    /** A link grown from both ends and joined where the summed cost is least, its meeting point the youngest part. */
+    /** Both ends grow toward each other, so the link meets where their costs add up to the least and is youngest there. */
     Link fusionLink(boolean[] both, List<Integer> sources, int nuc, java.util.function.IntToDoubleFunction srcDn,
                             double parCoreDn, int ci) {
         Search sp = new Search(both, st.reachX()), sc = new Search(both, st.reachX());

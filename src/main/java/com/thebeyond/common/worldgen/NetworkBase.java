@@ -6,16 +6,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** The organic network's settings, constants and the state its pipeline stages share. */
+/** The network grows in stages, and each stage is a class that extends the one before so that all share this state. */
 abstract class NetworkBase {
     public enum Style { TREE, MESH }
 
     public static final byte TUBE = 1, BULB = 2, FILM = 3, CROSS = 4, AERIAL = 5, PENDANT = 6, TUNNEL = 8;
 
-    // node kinds of the grown network
     static final byte K_CORE = 0, K_TRUNK = 1, K_SUB = 2, K_CROSS = 3, K_PILLAR = 6, K_CABLE = 7, K_FRINGE = 8;
 
-    /** The faces an organism lives on besides walls: open floors cost double under ceilings, hanging air under floors. */
+    /** Walls suit every organism, so this only adds ceilings, floors or both, and the side left out costs twice as much. */
     public enum Substrate {
         CEILING(true, false, 2, 1), FLOOR(false, true, 1, 2), BOTH(true, true, 1, 1);
 
@@ -48,12 +47,11 @@ abstract class NetworkBase {
             return of(style, seed, true);
         }
 
-        /** The style's own growth: flux sizes roots by vigor and distance instead of a fixed cap. */
         public static Settings of(Style style, long seed, boolean flux) {
             return of(style, seed, flux, null);
         }
 
-        /** setup (needs flux) picks an organism of Bio.of, and an empty or null one keeps the style's own growth. */
+        /** An organism setup only counts with flux on, and without one the style keeps its own growth. */
         public static Settings of(Style style, long seed, boolean flux, String setup) {
             return of(style, seed, flux, setup, Substrate.CEILING);
         }
@@ -69,7 +67,6 @@ abstract class NetworkBase {
         }
     }
 
-    /** One organism's biology: collars, age, gravitropism, reach by vigor, foraging, the fig's bundle, sag, fusion, loops. */
     public record Bio(boolean on, double kb, double kc, double ko, double fj, double fjLig, double zj, double aAge,
                       double vFront, boolean grav, double gUp, double gUpLig, double gDn, boolean vigReach, double bReach,
                       boolean forage, double fR, double fAmp, double fCord, int comp, double compPhi, boolean meshBulge,
@@ -96,7 +93,6 @@ abstract class NetworkBase {
             return KEYS.clone();
         }
 
-        /** The values a setup gives every key, overrides included, in the order of keys(). */
         public static double[] values(String spec) {
             String[] parts = spec.split(":", 2);
             String setup = SETUPS.get(parts[0]);
@@ -107,7 +103,7 @@ abstract class NetworkBase {
             return v;
         }
 
-        /** "root", "strangler_fig", "fungus" or "slime_mold", optionally followed by overrides: "fungus:load=1.5,fusD=0". */
+        /** A spec is the name of a setup, and single keys can be changed after it, as in {@code fungus:load=1.5,fusD=0}. */
         public static Bio of(String spec) {
             String[] parts = spec.split(":", 2);
             String setup = SETUPS.get(parts[0]);
@@ -134,7 +130,6 @@ abstract class NetworkBase {
         }
     }
 
-    /** Solid and bog per block of a world box, as bitsets. */
     public static final class Grid {
         public final int x0, y0, z0, nx, ny, nz;
         private final long[] solid, bog;
@@ -159,7 +154,6 @@ abstract class NetworkBase {
             return x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz;
         }
 
-        /** The solid bits of indices i to i + 63, as bit 0 to 63, past the end as 0. */
         long solid64(int i) {
             return bits64(solid, i);
         }
@@ -202,10 +196,9 @@ abstract class NetworkBase {
         }
     }
 
-    /** A cell core in box coordinates: parent is an index in the same list or -1, and grow false only labels blocks. */
+    /** The parent is an index into the same list or -1, and a core that does not grow still claims the nodes nearest to it. */
     public record Core(long id, double x, double y, double z, int parent, boolean grow) {}
 
-    /** Voxels with kind, network distance, bulb and widest sphere, the trunks a child cell links to and whether it joined. */
     public record Result(int[] voxels, byte[] kinds, float[] dnet, int[] tree, float[] treeD, float[] treeR, float[] treeA,
                          float[] treeN, float[] treeS, String report, float[] nodes, boolean linked, int[] owner,
                          float[] organs, byte[] thick) {}
@@ -214,7 +207,7 @@ abstract class NetworkBase {
 
     static final int[][] OFF26 = new int[26][];
     static final double[] LEN26 = new double[26];
-    // The slime mold solver is preconditioned by an incomplete Cholesky factor, and "jacobi" goes back to the diagonal.
+    // "jacobi" brings the plain diagonal back, so the incomplete Cholesky factor (IC0) can be checked against it
     static final boolean IC0 = !"jacobi".equals(System.getProperty("beyond.sub.org.teroSolver", "ic0"));
     static final int[][] OFF6 = {{0, 1, 0}, {0, -1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
 
@@ -237,7 +230,7 @@ abstract class NetworkBase {
     final StringBuilder report = new StringBuilder();
     boolean linked;
 
-    // graph nodes are passable blocks, numbered per 4x4x4 brick: a node is its brick's first plus its rank in the mask
+    // a node (a passable block) is the first number of its 4x4x4 brick plus its rank in the mask, so one entry serves 64 blocks
     int[] brickBase;
     long[] brickMask;
     int bricksY, bricksZ;
@@ -277,7 +270,7 @@ abstract class NetworkBase {
     boolean[] starved;
     static final double STARVED = 0.02;
 
-    // foraging: prefix sums of substrate nodes over 2-block bricks
+    // substrate nodes are counted per 2-block brick and summed along the box, so any cube is read with eight lookups
     static final int RB = 2;
     int[] richSum;
     int rbx, rby, rbz;
@@ -293,7 +286,7 @@ abstract class NetworkBase {
         return Math.toDegrees(Math.atan2(Math.abs(b[1] - a[1]), h)) >= angle;
     }
 
-    // Mixed by a bijection so HashMap spreads the cells: the packed coordinates alone piled them into tree bins.
+    // packed coordinates alone fall into few buckets of a HashMap, so this mix spreads the cells out
     static long key(int x, int y, int z) {
         long k = (((long) (x & 0x1FFFFF) << 42) | ((long) (y & 0x1FFFFF) << 21) | (z & 0x1FFFFF)) * 0x9E3779B97F4A7C15L;
         return k ^ (k >>> 29);
@@ -303,7 +296,7 @@ abstract class NetworkBase {
         return ((long) c << 32) | (u & 0xFFFFFFFFL);
     }
 
-    // fraction of each link to the parent grown by the parent's front, the youngest point of the link
+    // how far along each link the parent's side came before both fronts met, since that spot is the youngest of the link
     final Map<Integer, Double> meet = new HashMap<>();
 
     static int[] components(int mm, int[] ea, int[] eb) {
@@ -393,7 +386,6 @@ abstract class NetworkBase {
         return new double[]{px[i], py[i], pz[i]};
     }
 
-    /** Radius at s blocks from the nearest anchor of a mesh ligament, with the collar of a tree anchor. */
     double collarPt(double r, double s, double f) {
         double rc = st.bio().fjLig() * f * r;
         return r + (rc - r) * 0.5 * (1 + Math.cos(Math.PI * Math.min(1, s / Math.max(st.bio().zj() * rc, 1e-6))));

@@ -30,7 +30,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** The corruption biome around the light-shy network and its zone line blocks, held in the chunk and written once it is full. */
 @EventBusSubscriber(modid = TheBeyond.MODID)
 public final class OrganicBlight {
     public static final ResourceKey<Biome> BLIGHT = ResourceKey.create(Registries.BIOME,
@@ -38,7 +37,6 @@ public final class OrganicBlight {
     // each chunk sent makes clients remesh every section of its 3x3 columns, so changes go out at most every SYNC ticks
     static final int SYNC = Math.max(1, Integer.getInteger("beyond.sub.org.biomeSync", 10));
 
-    /** The server keeps the new biomes at once, players get them with the next batch. */
     static void resendLater(ServerLevel level, List<? extends ChunkAccess> changed) {
         OrganicLevelState s = OrganicLevelState.of(level);
         for (ChunkAccess c : changed) s.biomeDirty.add(c.getPos().toLong());
@@ -60,7 +58,6 @@ public final class OrganicBlight {
         s.biomeChunks += out.size();
     }
 
-    /** A bit per quart (y << 4 | z << 2 | x) in one long per section, zone line blocks as y << 8 | z << 4 | x from the bottom. */
     public static final class Mask implements INBTSerializable<CompoundTag> {
         long[] blight = new long[0], clearing = new long[0];
         int[] line = new int[0];

@@ -2,7 +2,6 @@ package com.thebeyond.common.worldgen;
 
 import java.util.Arrays;
 
-/** An open-addressing int to int map for the network's grid indices. */
 final class OrganicIntIntMap {
     private int[] keys, vals;
     private int mask, size;

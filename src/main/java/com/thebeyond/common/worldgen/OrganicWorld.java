@@ -32,7 +32,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** The organic network in a running world: its events, the order of each tick, the state its parts share and healing. */
 @EventBusSubscriber(modid = TheBeyond.MODID)
 public final class OrganicWorld {
     static final boolean TRACE = Boolean.getBoolean("beyond.sub.org.trace");
@@ -46,7 +45,6 @@ public final class OrganicWorld {
     static final Map<Long, float[]> TABLES = new HashMap<>();
     private static final Map<Long, String> SETUPS = new HashMap<>();
     static final int QUART = 0, BURNING = 1, RESTORE = 2, TISSUE = 3, CORRUPT = 4;
-    /** The corruption recedes just behind a dying part's wither, and a chunk that loads after the death gives it back. */
     static final boolean RECEDE = !"false".equals(System.getProperty("beyond.sub.org.recede", "true"));
     private OrganicWorld() {}
 
@@ -107,7 +105,6 @@ public final class OrganicWorld {
         if (s != null) SETUPS.putIfAbsent(cell, s);
     }
 
-    /** The organism of this cell, kept in the saved data from its first touch, its organs filled in as their chunks load. */
     static OrganicLife.Organism organism(ServerLevel level, long cell, OrganicLife.Data d) {
         OrganicLife.Organism o = d.get(cell);
         if (o != null) return o;
@@ -127,7 +124,6 @@ public final class OrganicWorld {
         return o;
     }
 
-    /** Builds the organ from its painted bulb blocks once every chunk under its sphere is loaded. */
     static boolean ensure(ServerLevel level, OrganicLife.Organism org, int organ) {
         if (org.seen(organ)) return true;
         float[] t = TABLES.get(org.cell);
@@ -165,12 +161,11 @@ public final class OrganicWorld {
                 level.setBlock(c, s.setValue(OrganicBulbBlock.CORE, true), Block.UPDATE_CLIENTS);
             }
         }
-        // painted open: it sits in the clearing of a bonfire lit since the world generated it
+        // a bulb painted open stands in the light of a bonfire that was already lit when the chunk was generated
         if (exposed) org.setBonfire(organ, true, level.getGameTime());
         return true;
     }
 
-    /** Sets each live block of the bulb to show whether light exposes it now. */
     static void refresh(ServerLevel level, OrganicLife.Organism org, int organ, long now) {
         OrganicLife.Organ g = org.organ(organ);
         if (g == null) return;
@@ -195,7 +190,6 @@ public final class OrganicWorld {
         }
     }
 
-    /** Where a bulb block sits in its organism, or null when the painter did not record it. */
     static long[] ownerAt(ServerLevel level, BlockPos pos) {
         LevelChunk ch = level.getChunkAt(pos);
         OrganicTissue.Held h = ch.getExistingDataOrNull(BeyondAttachments.ORG_TISSUE);
@@ -206,7 +200,7 @@ public final class OrganicWorld {
         return new long[]{h.cell(i), h.organ(i)};
     }
 
-    /** Closed bulbs, and a nucleus whose subs live, cannot be broken, also in creative. A broken root grows back. */
+    /** Closed bulbs cannot be broken even in creative, and neither can a nucleus while enough of its subs live. */
     @SubscribeEvent
     public static void onBreak(BlockEvent.BreakEvent e) {
         if (!(e.getLevel() instanceof ServerLevel level) || !active(level)) return;
@@ -362,7 +356,6 @@ public final class OrganicWorld {
         }
     }
 
-    /** Light-shy bulbs stop healing in strong block light, the others heal in the dark after the pause. */
     private static void heal(ServerLevel level, long now) {
         OrganicRegrow.advance(level, now);
         OrganicLife.Data d = OrganicLife.Data.get(level);
@@ -405,7 +398,6 @@ public final class OrganicWorld {
         return level.getBrightness(LightLayer.BLOCK, p) >= SHY_LIGHT;
     }
 
-    // strongest block light in the air touching a live block of the bulb
     private static boolean bright(ServerLevel level, OrganicLife.Organ g) {
         for (int i = 0; i < g.size(); i++) {
             if (g.state[i] == OrganicLife.BROKEN) continue;

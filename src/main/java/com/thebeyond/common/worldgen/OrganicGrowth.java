@@ -39,7 +39,6 @@ import static com.thebeyond.common.worldgen.OrganicExperiment.HOME;
 import static com.thebeyond.common.worldgen.OrganicExperiment.LINE;
 import static com.thebeyond.common.worldgen.OrganicExperiment.style;
 
-/** Each cell's network grown once off the generation queue and cached, and its atrophy once organs die. */
 public final class OrganicGrowth {
     // Cells grow on these threads from the surface step on, so the feature step only waits for what is still growing.
     private static final int THREADS = Integer.getInteger("beyond.sub.org.threads",
@@ -50,7 +49,7 @@ public final class OrganicGrowth {
         t.setDaemon(true);
         return t;
     });
-    // cells covering the columns up to this many chunks around each chunk that reaches the surface step queue too.
+    // a chunk at the surface step also queues the cells of the chunks up to this far around it, so they are ready sooner
     private static final int AHEAD = Math.max(0, Integer.getInteger("beyond.sub.org.ahead", 0));
     private static final Set<Long> AHEAD_SEEN = ConcurrentHashMap.newKeySet();
     static final Set<String> ATROPHY = Set.copyOf(Arrays.stream(System.getProperty("beyond.sub.org.atrophy",
@@ -60,7 +59,7 @@ public final class OrganicGrowth {
     private static final String PRESET_TREE = System.getProperty("beyond.sub.org.preset.tree", "root");
     private static final String PRESET_MESH = System.getProperty("beyond.sub.org.preset.mesh", "slime_mold");
     private static final String BULGE = System.getProperty("beyond.sub.org.bulge");
-    // faces each organism lives on: one mode for all, or per setup as "slime_mold=both,root=floor", ceiling where unset
+    // one mode for all, or one per setup as in slime_mold=both,root=floor, and a setup left out keeps the ceiling
     private static final Map<String, OrganicNetwork.Substrate> SUBSTRATE = substrates(
             System.getProperty("beyond.sub.org.substrate", "ceiling"));
     static final Map<Long, FutureTask<Grown>> FULL = new ConcurrentHashMap<>();
@@ -104,14 +103,13 @@ public final class OrganicGrowth {
         return OrganicPresets.flag(setup, "atrophy", ATROPHY);
     }
 
-    /** One grown cell: its box, voxels by chunk, trunks for its children, zone line voxels from nNet on and each one's width. */
+    /** The voxels from nNet on are the zone line, so whoever wants only the network stops there. */
     record Grown(int x0, int y0, int z0, int nx, int ny, int nz, Map<Long, int[]> byChunk, int[] vox, byte[] kinds,
                          float[] dnet, int[] treeWorld, float[] treeD, float[] treeR, float[] treeA, float[] treeN,
                          float[] treeS, String setup, boolean linked, int nNet, int[] lineStart, int[] lineOf,
                          SubSites.Cell[] lineCells, Map<Long, Boolean> drawn, int[] owner, float[] organs, byte[] thick,
                          BitSet hidden) {}
 
-    /** Full-growth voxels a cell loses once the organs in dead died, as sorted grid indices of its box. */
     record Atrophy(Set<Integer> dead, int[] gone, int x0, int y0, int z0, int ny, int nz) {
         boolean lost(int v) {
             return Arrays.binarySearch(gone, v) >= 0;
@@ -125,7 +123,6 @@ public final class OrganicGrowth {
 
     private record AtrophyJob(Set<Integer> dead, FutureTask<Atrophy> task) {}
 
-    /** Where cells grow: the bog's cell network, the biome source, the terrain steps and the world's height. */
     record Where(SubSites.Network net, BeyondEndBiomeSource source, Steps steps, int minY, int maxY) {
         static Where of(WorldGenLevel level, ChunkAccess chunk, BeyondEndBiomeSource source, ChunkGenerator gen) {
             int minY = chunk.getMinBuildHeight(), maxY = chunk.getMaxBuildHeight();
@@ -134,7 +131,6 @@ public final class OrganicGrowth {
         }
     }
 
-    /** Climbs to the parent while this cell's network joined it. */
     static SubSites.Cell root(Where w, SubSites.Cell c) throws Exception {
         SubSites.Cell r = c;
         for (int i = 0; i < 256; i++) {
@@ -163,7 +159,6 @@ public final class OrganicGrowth {
                 r.report(), r.nodes(), r.linked(), owner, r.organs(), thick);
     }
 
-    /** Member cells whose growth box (HALF around the core, full height) covers the column at cx, cz. */
     static List<SubSites.Cell> cellsCovering(Where w, double cx, double cz, double extra) {
         SubSites.Network net = w.net();
         int minY = w.minY(), maxY = w.maxY();
@@ -212,7 +207,6 @@ public final class OrganicGrowth {
         return t.get();
     }
 
-    /** The cell's atrophy for its dead organs, grown once per set of dead organs and shared by every caller. */
     static Atrophy atrophied(Where w, SubSites.Cell c, Set<Integer> dead) throws Exception {
         Set<Integer> now = Set.copyOf(dead);
         AtrophyJob j = ATROPHIES.compute(SubSites.Network.key(c), (k, old) -> old != null && old.dead().equals(now) ? old
@@ -243,7 +237,6 @@ public final class OrganicGrowth {
         return new Atrophy(dead, lost, full.x0(), full.y0(), full.z0(), full.ny(), full.nz());
     }
 
-    /** Grows the cell's atrophy off the server thread and hands it to done on the server thread. */
     static void atrophyLater(ServerLevel level, ChunkAccess chunk, long cell, double x, double z, Set<Integer> dead,
                              Consumer<Atrophy> done) {
         ChunkGenerator gen = level.getChunkSource().getGenerator();
@@ -286,7 +279,7 @@ public final class OrganicGrowth {
         AHEAD_SEEN.clear();
     }
 
-    /** Queues every cell this chunk will paint, parents first, to grow off the generation queue (AHEAD: columns 8 apart). */
+    /** Parents are queued before their children, since a child reads its parent's trunks when it grows. */
     public static void prefetch(WorldGenLevel level, ChunkAccess chunk, BeyondEndBiomeSource source, ChunkGenerator gen) {
         if (POOL == null) return;
         ChunkPos cp = chunk.getPos();
@@ -320,13 +313,11 @@ public final class OrganicGrowth {
         }
     }
 
-    /** The parent whose growth this cell's growth reads, or null. */
     private static SubSites.Cell readParent(SubSites.Network net, SubSites.Cell c) {
         SubSites.Cell p = net.parent(c);
         return p != null && net.layout(p) != null ? p : null;
     }
 
-    /** The cell's network in its box, linked to its parent's trunks, the twin using the other Tero solver and parent twin. */
     static Grown grow(Where w, SubSites.Cell c, boolean twin) {
         return grow(w, c, twin, null);
     }

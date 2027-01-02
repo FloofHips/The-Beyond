@@ -14,6 +14,7 @@ public class BeyondConfig {
     public static ModConfigSpec.BooleanValue ENABLE_CUSTOM_SKY;
     public static ModConfigSpec.BooleanValue ENABLE_MAIN_ISLAND_CLOUDS;
     public static ModConfigSpec.BooleanValue RAISE_DH_VERTICAL_QUALITY;
+    public static ModConfigSpec.EnumValue<RiftDetail> RIFT_DETAIL;
 
     public static ModConfigSpec.BooleanValue MIRROR_OCCLUSION_MODEL_BASED;
     public static ModConfigSpec.BooleanValue HIDE_UNDISCOVERED_CONTENT;
@@ -45,6 +46,8 @@ public class BeyondConfig {
         PrismographResolution(int size) { this.size = size; }
         public int toInt() { return size; }
     }
+
+    public enum RiftDetail { FIXED, FINER_NEARBY }
 
     static {
 
@@ -185,6 +188,15 @@ public class BeyondConfig {
                         "Default: true")
                 .translation(TheBeyond.MODID + ".config.enable_swirling_clouds")
                 .define("enableSwirlingClouds", true);
+
+        RIFT_DETAIL = CLIENT_BUILDER
+                .comment("How fine the place behind a rift is drawn.",
+                        "FINER_NEARBY: the closer you are the more detail it shows, and the farther the less.",
+                        "A spyglass counts as closer.",
+                        "FIXED: 16 pixels per block at any distance.",
+                        "Default: FINER_NEARBY")
+                .translation(TheBeyond.MODID + ".config.rift_detail")
+                .defineEnum("riftDetail", RiftDetail.FINER_NEARBY);
 
         if (ModList.get().isLoaded("distanthorizons")) {
             RAISE_DH_VERTICAL_QUALITY = CLIENT_BUILDER

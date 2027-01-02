@@ -1,0 +1,45 @@
+{
+  "vertex": "the_beyond:rendertype_projector_decal",
+  "fragment": "the_beyond:rendertype_rift_picture",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    { "name": "Sampler0" },
+    { "name": "Sampler1" },
+    { "name": "Sampler2" },
+    { "name": "Sampler3" },
+    { "name": "Sampler4" },
+    { "name": "Sampler5" },
+    { "name": "Sampler6" },
+    { "name": "Sampler7" }
+  ],
+  "uniforms": [
+    { "name": "Eye", "type": "float", "count": 3, "values": [ 0.0, 0.0, 1.0 ] },
+    { "name": "Lens", "type": "float", "count": 3, "values": [ 0.0, 0.0, 1.0 ] },
+    { "name": "Opening", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "Clock", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "Interior", "type": "int", "count": 1, "values": [ 0 ] },
+    { "name": "Layers", "type": "int", "count": 1, "values": [ 1 ] },
+    { "name": "Distances", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+    { "name": "Drifts", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+    { "name": "Seed", "type": "int", "count": 1, "values": [ 0 ] },
+    { "name": "Throw", "type": "float", "count": 1, "values": [ 16.0 ] },
+    { "name": "ToPicture", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "ImageRegion", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 1.0 ] },
+    { "name": "Flags", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 0.0 ] },
+    { "name": "RiftSpace0", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "RiftSpace1", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "RiftSpace2", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "RiftSpace3", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+    { "name": "RiftOpenings", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+    { "name": "RiftClocks", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+    { "name": "RiftSeeds", "type": "int", "count": 4, "values": [ 0, 0, 0, 0 ] },
+    { "name": "Rifts", "type": "int", "count": 1, "values": [ 0 ] },
+    { "name": "Dots", "type": "float", "count": 1, "values": [ 16.0 ] },
+    { "name": "Grain", "type": "float", "count": 1, "values": [ 0.0625 ] },
+    { "name": "Corner", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+    { "name": "Ring", "type": "float", "count": 2, "values": [ 0.0, 1000.0 ] },
+    { "name": "OnScreen", "type": "matrix4x4", "count": 16, "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ] }
+  ]
+}

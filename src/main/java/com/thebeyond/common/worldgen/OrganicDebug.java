@@ -15,7 +15,6 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import static com.thebeyond.common.worldgen.OrganicExperiment.state;
 
-/** Debugging only: dumps and the twin check of the two Tero solvers, off unless their switches are set. */
 final class OrganicDebug {
     static final boolean DUMP = Boolean.getBoolean("beyond.sub.org.dump");
     static final boolean TERO_CHECK = Boolean.getBoolean("beyond.sub.org.teroCheck");
@@ -27,7 +26,7 @@ final class OrganicDebug {
 
     private OrganicDebug() {}
 
-    /** Logs how the twin's network differs from the painted one, as the blocks each would paint. */
+    /** The twin is the same cell grown with the other Tero solver, so any difference between the two shows up here. */
     static void compareTwin(SubSites.Cell c, Grown a, Grown b) {
         Map<Integer, BlockState> pa = painted(a), pb = painted(b);
         int onlyA = 0, onlyB = 0, changed = 0;

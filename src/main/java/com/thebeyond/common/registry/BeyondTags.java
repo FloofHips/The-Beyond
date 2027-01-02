@@ -53,6 +53,7 @@ public class BeyondTags {
     public static final TagKey<Biome> IS_FOGGY = createBiome("is_foggy");
     public static final TagKey<Biome> IS_EXTRA_FOGGY = createBiome("is_extra_foggy");
     public static final TagKey<Biome> HAS_AURORACITE_FLOOR = createBiome("has_auroracite_floor");
+    public static final TagKey<Biome> HAS_RIFTS = createBiome("has_rifts");
     public static final TagKey<Biome> DISABLED_BIOMES = createBiome("disabled_biomes");
 
     public static final TagKey<EntityType<?>> IMMUNE_TO_DEAFENING = createEntity("immune_to_deafening");

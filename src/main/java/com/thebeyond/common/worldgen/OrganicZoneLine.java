@@ -12,9 +12,8 @@ import java.util.Set;
 import java.util.TreeSet;
 
 
-/** The dark zone line a fungus draws on the rock along the border with organisms it is not joined to. */
+/** A fungus draws a dark line on the rock where it meets an organism it is not joined to, as real mycelium does. */
 final class OrganicZoneLine {
-    // setups whose mycelium marks the border with every organism it is not joined to by a dark zone line on the rock
     static boolean zoneLine(String setup) {
         return OrganicPresets.flag(setup, "zoneLine", ZONE_LINE);
     }
@@ -26,7 +25,7 @@ final class OrganicZoneLine {
 
     private OrganicZoneLine() {}
 
-    /** Whether line voxel s borders an organism this cell is not joined to, decided once per organism (it needs its network). */
+    /** Cells whose links climb to the same core are one organism, so no line is drawn between them. */
     static boolean drawn(Grown gr, SubSites.Cell c, int s, OrganicGrowth.Where w) throws Exception {
         int j = s - gr.nNet();
         for (int t = gr.lineStart()[j]; t < gr.lineStart()[j + 1]; t++) {
@@ -146,7 +145,7 @@ final class OrganicZoneLine {
         return new Line(Arrays.copyOf(vox, nv), Arrays.copyOf(start, nv + 1), of, cells.toArray(new SubSites.Cell[0]));
     }
 
-    /** Core nearest the point among those closer than limit, or -1, the cores sorted by distance md so the search stops early. */
+    /** The cores are sorted by distance, so the search stops at the first one too far away to be the nearest. */
     private static int nearest(double px, double py, double pz, double d, double limit, double[] mx, double[] my, double[] mz,
                                double[] md) {
         int best = -1;

@@ -44,7 +44,6 @@ import static com.thebeyond.common.worldgen.OrganicWorld.remember;
 import static com.thebeyond.common.worldgen.OrganicWorld.set;
 import static com.thebeyond.common.worldgen.OrganicWorld.source;
 
-/** A hand-lit bonfire's front clearing the light-shy network, and the bulbs its flame keeps open. */
 public final class OrganicFire {
     private static final String BURN = System.getProperty("beyond.sub.org.clean.burn", "minecraft:magma_block");
     private static final int BURN_MIN = 6, BURN_SPAN = 9;
@@ -59,7 +58,7 @@ public final class OrganicFire {
         final List<OrganicClean.Step> steps;
         final List<OrganicClean.Exposure> exposures;
         final List<long[]> ids;
-        // tick, QUART / BURNING / RESTORE, position (a quart for QUART), index in to for RESTORE
+        // an event holds its tick, kind and place (a quart for QUART), and a RESTORE also its index in the list below
         final List<long[]> events;
         final List<BlockState> to;
         int next, nextExposure, nextEvent, removed, rock, skipped, quarts, burned, ground;
@@ -82,7 +81,6 @@ public final class OrganicFire {
 
     private record Gathered(long[] pos, byte[] kind, int[] owner, List<long[]> ids) {}
 
-    /** A player lit this bonfire: over OrganicClean.TICKS its light clears the light-shy network in its clearing. */
     public static void lit(ServerLevel level, BlockPos fire) {
         if (!active(level)) return;
         OrganicLight.Bonfire b = OrganicLight.forFire(level, fire, source(level)).asLit();
@@ -113,7 +111,6 @@ public final class OrganicFire {
         return (int) Math.round(OrganicClean.TICKS * Math.max(0, u));
     }
 
-    /** The corruption retreats from the fire: each freed quart turns as the front passes, its ground burning a moment first. */
     private static void front(ServerLevel level, OrganicLight.Bonfire b, List<long[]> events, List<BlockState> to) {
         List<OrganicLight.Bonfire> lit = new ArrayList<>();
         for (OrganicLight.Bonfire o : OrganicLight.near(level, new ChunkPos(b.fx() >> 4, b.fz() >> 4), source(level))) {
@@ -136,13 +133,12 @@ public final class OrganicFire {
         }
         Holder<Biome> plain = level.registryAccess().registryOrThrow(Registries.BIOME).getHolderOrThrow(
                 net.minecraft.world.level.biome.Biomes.THE_END);
-        // the biome each ground block will read once every freed quart has turned, as the surface swap read it
+        // ground blocks blend the biomes near them, so each is judged by what it reads once every freed quart has turned
         BiomeManager.NoiseBiomeSource freed = (qx, qy, qz) -> free.contains(BlockPos.asLong(qx, qy, qz)) ? plain
                 : level.getNoiseBiome(qx, qy, qz);
         BiomeManager after = new BiomeManager(freed, BiomeManager.obfuscateSeed(level.getSeed()));
         BlockState corrupted = OrganicSurface.corrupted();
         boolean burn = !"none".equals(BURN);
-        // a trail reaches past the freed quarts by its own length
         int r = (int) Math.ceil(radius) + OrganicTrail.MAX;
         for (int cx = (b.fx() - r) >> 4; cx <= (b.fx() + r) >> 4; cx++) {
             for (int cz = (b.fz() - r) >> 4; cz <= (b.fz() + r) >> 4; cz++) {
@@ -172,7 +168,6 @@ public final class OrganicFire {
         }
     }
 
-    /** The light-shy network still standing in the bonfire's clearing (bulbs only with bulbsOnly), owners as plan ids. */
     private static Gathered gather(ServerLevel level, OrganicLight.Bonfire b, boolean bulbsOnly) {
         int r = (int) Math.ceil(OrganicLight.REACH) + 1;
         List<Long> pos = new ArrayList<>();
@@ -219,7 +214,7 @@ public final class OrganicFire {
         return new Gathered(p, k, o, ids);
     }
 
-    /** The lit bonfire went out or was broken: the bulbs it kept exposed close, unless another lit bonfire still reaches them. */
+    /** The bulbs that this fire kept exposed close again, unless another lit bonfire still reaches them. */
     public static void out(ServerLevel level, BlockPos fire) {
         if (!active(level)) return;
         OrganicLife.Data d = OrganicLife.Data.get(level);
@@ -258,7 +253,6 @@ public final class OrganicFire {
         return !(s.getBlock() instanceof BonfireBlock) || s.getValue(BonfireBlock.LIT);
     }
 
-    // another bonfire whose fire is lit right now reaches a block of this bulb
     private static boolean stillLit(ServerLevel level, OrganicLife.Organism org, int organ, BlockPos except) {
         OrganicLife.Organ g = org.organ(organ);
         if (g == null || g.size() == 0) return false;

@@ -4,13 +4,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Shortest paths over the graph, the search every trunk and link grows along. */
 abstract class NetworkPaths extends NetworkLigaments {
     NetworkPaths(Grid g, Settings st, List<Core> cores, int[] extVox, float[] extD, double extCoreD) {
         super(g, st, cores, extVox, extD, extCoreD);
     }
 
-    /** Incremental Dijkstra over the allowed cells, climbing dearer than descending with gravitropism, more so in the air. */
+    /** With gravitropism a climb costs more than a descent, and more still in the air, since roots grow down more easily. */
     final class Search {
         final boolean[] allowed;
         final double limit;
@@ -91,7 +90,6 @@ abstract class NetworkPaths extends NetworkLigaments {
             }
         }
 
-        /** Graph nodes from just after the source to u. */
         List<Integer> path(int u) {
             List<Integer> p = new ArrayList<>();
             while (pred[u] >= 0) {

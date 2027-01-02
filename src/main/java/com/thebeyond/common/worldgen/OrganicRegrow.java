@@ -15,9 +15,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
-/** A root or hypha the player breaks is cleared and grows back from the live tissue beside it after the bulbs' pause. */
 final class OrganicRegrow {
-    // "off" leaves a broken root as air for good
     static final boolean ON = !"off".equals(System.getProperty("beyond.sub.org.regrow", "on"));
 
     private OrganicRegrow() {}
@@ -53,7 +51,7 @@ final class OrganicRegrow {
             LevelChunk ch = level.getChunkAt(p);
             OrganicTissue.Held h = ch.getExistingDataOrNull(BeyondAttachments.ORG_TISSUE);
             int i = h == null ? -1 : h.find(OrganicTissue.pack(p.getX(), p.getY(), p.getZ(), ch.getMinBuildHeight()));
-            // a fire's return grew it back, or its organ died and withers: nothing left to regrow here
+            // nothing is left to regrow here, since a fire's return grew it back or its organ died and withers
             if (i < 0 || !h.cleared(i) || OrganicWorld.dead(h.cell(i), h.organ(i))) {
                 it.remove();
                 d.setDirty();

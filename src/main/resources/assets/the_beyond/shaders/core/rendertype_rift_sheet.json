@@ -1,0 +1,15 @@
+{
+  "vertex": "the_beyond:rendertype_projector_decal",
+  "fragment": "the_beyond:rendertype_rift_sheet",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    { "name": "Sampler0" },
+    { "name": "Sampler1" }
+  ],
+  "uniforms": [
+    { "name": "Corner", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+    { "name": "Texels", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] }
+  ]
+}

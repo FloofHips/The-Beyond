@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.SplittableRandom;
 
-/** The graph nodes, passable blocks near rock and thin rock when roots pierce it. */
 abstract class NetworkGraph extends NetworkBase {
     NetworkGraph(Grid g, Settings st, List<Core> cores, int[] extVox, float[] extD, double extCoreD) {
         super(g, st, cores, extVox, extD, extCoreD);
@@ -118,7 +117,7 @@ abstract class NetworkGraph extends NetworkBase {
         if (st.bio().forage()) buildRichness();
     }
 
-    /** Substrate share in a cube of 2 fR + 1 around a point, 0 at its 10th percentile and 1 at its 90th. */
+    /** Poor and rich ground are the 10th and 90th percentile of the box, so a few odd spots do not set the scale. */
     void buildRichness() {
         rbx = (g.nx + RB - 1) / RB + 1;
         rby = (g.ny + RB - 1) / RB + 1;
@@ -173,13 +172,12 @@ abstract class NetworkGraph extends NetworkBase {
         return richSum[(x * rby + y) * rbz + z];
     }
 
-    /** Foraging richness in [0, 1] at a point, 0.5 without foraging. */
     double rich(double x, double y, double z) {
         if (richSum == null) return 0.5;
         return Math.max(0, Math.min(1, (richRaw(x, y, z) - richLo) / Math.max(richHi - richLo, 1e-9)));
     }
 
-    /** Spacing of each point scaled by foraging: wider where poor (guerrilla), tighter where rich (phalanx). */
+    /** Points stand farther apart on poor ground and closer on rich ground, as foraging plants and fungi spread. */
     double[] forageSpacing(List<Integer> pts, double r) {
         if (richSum == null) return null;
         double[] out = new double[pts.size()];

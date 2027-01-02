@@ -2,6 +2,7 @@ package com.thebeyond.common.data;
 
 import com.mojang.serialization.Codec;
 import com.thebeyond.TheBeyond;
+import com.thebeyond.common.entity.util.rift.RiftChances;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
@@ -19,7 +20,6 @@ public final class BeyondDataMapTypes {
     private BeyondDataMapTypes() {
     }
 
-    /** Synced so the client, which resolves the texture, sees the mapping. */
     public static final DataMapType<Item, ProjectorTexture> PROJECTOR_TEXTURE =
             DataMapType.builder(
                             ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "projector_texture"),
@@ -28,7 +28,6 @@ public final class BeyondDataMapTypes {
                     .synced(ProjectorTexture.CODEC, false)
                     .build();
 
-    /** Per type, names that hide an entity from mirrors and photos, lists from several datapacks add up. */
     public static final DataMapType<EntityType<?>, List<String>> NO_IMAGE_NAMES =
             AdvancedDataMapType.builder(
                             ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "no_image_names"),
@@ -38,9 +37,18 @@ public final class BeyondDataMapTypes {
                     .merger(DataMapValueMerger.listMerger())
                     .build();
 
+    public static final DataMapType<EntityType<?>, RiftChances> RIFT_CHANCES =
+            AdvancedDataMapType.builder(
+                            ResourceLocation.fromNamespaceAndPath(TheBeyond.MODID, "rift_chances"),
+                            Registries.ENTITY_TYPE,
+                            RiftChances.CODEC)
+                    .merger((registry, first, chances, second, later) -> chances.with(later))
+                    .build();
+
     public static void onRegisterDataMaps(RegisterDataMapTypesEvent event) {
         event.register(PROJECTOR_TEXTURE);
         event.register(NO_IMAGE_NAMES);
+        event.register(RIFT_CHANCES);
     }
 
     public static @Nullable ProjectorTexture getProjectorTexture(ItemStack stack) {

@@ -28,7 +28,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class OrganicPresets {
     static final Path DIR = Path.of(System.getProperty("beyond.sub.org.presets", "config/the_beyond/organic_presets"));
     public static final List<String> BUILT_IN = List.of("root", "strangler_fig", "fungus", "slime_mold");
-    // what the built-ins change from the code defaults: organs bulge from the floor, and the mold also lives on it
     private static final Map<String, Map<String, String>> BUILT_IN_VALUES = Map.of(
             "root", Map.of("bulge", "dome", "bulge.height", "3.0"),
             "strangler_fig", Map.of("bulge", "dome", "bulge.height", "3.0"),
@@ -41,7 +40,6 @@ public final class OrganicPresets {
     private static volatile Map<String, Preset> presets;
     private static final Set<String> MISSING = ConcurrentHashMap.newKeySet();
 
-    /** A resolved preset: its base built-in, the keys it sets along its chain, and where each came from. */
     public record Preset(String name, String base, Map<String, String> values) {
         String get(String key) {
             return values.get(key);
@@ -55,7 +53,7 @@ public final class OrganicPresets {
         MISSING.clear();
     }
 
-    /** Tests: the presets of this folder instead of the game's. */
+    /** Only tests call this, to read the presets of another folder. */
     static synchronized void use(Path dir) {
         presets = load(dir);
         MISSING.clear();
@@ -75,7 +73,7 @@ public final class OrganicPresets {
         return p;
     }
 
-    /** The preset of this name, or the root preset when the name is unknown (a removed file keeps old worlds working). */
+    /** An unknown name falls back to root, so a world still opens after the file of its preset was removed. */
     static Preset get(String name) {
         Preset found = find(name);
         if (found != null) return found;
@@ -85,7 +83,7 @@ public final class OrganicPresets {
         return all().get("root");
     }
 
-    // "" (the v4 setup) and unknown names keep the old per-setup defaults in the life rules, only growth falls back to root
+    // an unknown name gives null, since the life rules have defaults of their own and only growth falls back to root
     private static Preset find(String name) {
         if (name == null) return null;
         Map<String, Preset> p = all();
@@ -188,7 +186,6 @@ public final class OrganicPresets {
         return out;
     }
 
-    /** The growth settings of a preset: the code defaults of its base, then its net.* and bio.* keys and the bulge. */
     static OrganicNetwork.Settings settings(String name, OrganicNetwork.Style style, long seed, boolean flux,
                                             OrganicNetwork.Substrate where) {
         Preset p = get(name);
@@ -267,14 +264,12 @@ public final class OrganicPresets {
         return p == null ? null : p.get(key);
     }
 
-    /** A boolean key of the preset, else the old per-setup list (by the preset's name, then its base). */
     static boolean flag(String name, String key, Set<String> legacy) {
         String v = name == null ? null : value(name, key);
         if (v != null) return Boolean.parseBoolean(v.trim());
         return name != null && (legacy.contains(name) || legacy.contains(base(name)));
     }
 
-    /** A number key of the preset, else the old per-setup map (by name, then base), else fallback. */
     static double number(String name, String key, Map<String, Double> legacy, double fallback) {
         String v = name == null ? null : value(name, key);
         if (v != null) {

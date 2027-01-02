@@ -29,7 +29,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
-/** What the light of a lit bonfire does to the light-shy organic network, and which spawned bonfires are lit. */
 public final class OrganicLight {
     public enum Action { KEEP, REMOVE, ROCK, BREAKABLE }
 
@@ -44,7 +43,6 @@ public final class OrganicLight {
     private static final double EDGE_A = Double.parseDouble(System.getProperty("beyond.sub.org.edgeLit.a", "0.7105"));
     private static final double EDGE_L = Double.parseDouble(System.getProperty("beyond.sub.org.edgeLit.L", "12"));
     private static final int EDGE_MAX = 48;
-    // farthest a zone reaches from the pillar axis, used to pick the bonfires that can touch a chunk
     static final double REACH = RADIUS + Math.abs(JITTER) + 1.5;
     private static final ResourceKey<Structure> BONFIRE = ResourceKey.create(Registries.STRUCTURE,
             ResourceLocation.fromNamespaceAndPath("the_beyond", "bonfire"));
@@ -57,10 +55,8 @@ public final class OrganicLight {
     private static volatile long noiseSeed = Long.MIN_VALUE;
     private static volatile SimplexNoise noise;
 
-    /** A spawned bonfire: the pillar axis at fx, fz from footY up to the fire block at fy. */
     public record Bonfire(long key, int fx, int fy, int fz, int footY, boolean templateLit, boolean lit, double edge,
                           double chance, boolean virtual) {
-        /** Inside the clearing: within 8 +- 2 (smooth 3D noise) of the pillar's axis, from its foot to the fire. */
         public boolean reaches(double x, double y, double z) {
             double ax = fx + 0.5, az = fz + 0.5;
             double cy = Math.max(footY + 0.5, Math.min(fy + 0.5, y));
@@ -71,7 +67,6 @@ public final class OrganicLight {
             return d2 <= r * r;
         }
 
-        /** Distance to the pillar's axis over the clearing's radius there, at most 1 inside the clearing. */
         public double ratio(double x, double y, double z) {
             double ax = fx + 0.5, az = fz + 0.5;
             double cy = Math.max(footY + 0.5, Math.min(fy + 0.5, y));
@@ -85,7 +80,7 @@ public final class OrganicLight {
         }
     }
 
-    // bonfires players lit by hand, by fire block: worldgen reads them, so chunks generated later are born cleared
+    // world generation reads the bonfires that players lit, so chunks generated later are born already cleared
     private static final Map<Long, Bonfire> HAND_LIT = new ConcurrentHashMap<>();
 
     public static void handLit(Bonfire b) {
@@ -100,12 +95,10 @@ public final class OrganicLight {
         HAND_LIT.clear();
     }
 
-    /** A hand-lit bonfire read back from saved data, its pillar from foot to fire. */
     public static Bonfire litAt(int fx, int fy, int fz, int footY) {
         return new Bonfire(BlockPos.asLong(fx, fy, fz), fx, fy, fz, footY, false, true, Double.NaN, Double.NaN, true);
     }
 
-    /** The bonfire whose fire block this is: a spawned one with its pillar, or one a player placed, with no pillar. */
     public static Bonfire forFire(WorldGenLevel level, BlockPos fire, BeyondEndBiomeSource source) {
         for (Bonfire b : near(level, new ChunkPos(fire), source)) {
             if (b.fx() == fire.getX() && b.fy() == fire.getY() && b.fz() == fire.getZ()) return b;
@@ -154,7 +147,7 @@ public final class OrganicLight {
         return noise;
     }
 
-    /** Spawned bonfires within two chunks, the farthest whose clearing can change a block or quart of this chunk. */
+    /** Two chunks around are enough, since no clearing farther away can change a block or quart of this one. */
     public static List<Bonfire> near(WorldGenLevel level, ChunkPos cp, BeyondEndBiomeSource source) {
         Registry<Structure> reg = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
         Structure bonfire = reg.get(BONFIRE);
@@ -207,7 +200,6 @@ public final class OrganicLight {
         return List.copyOf(out);
     }
 
-    /** Pillar foot and fire from the start's pieces, lit by the horizontal edge distance at the foot when edgeLit is on. */
     private static Bonfire decide(StructureStart start, long key, BiomeEdgeQuery query) {
         int footY = Integer.MAX_VALUE, fx = 0, fy = Integer.MIN_VALUE, fz = 0;
         boolean templateLit = false, fire = false;
@@ -237,7 +229,6 @@ public final class OrganicLight {
         return new Bonfire(key, fx, fy, fz, footY, templateLit, lit, d, chance, false);
     }
 
-    /** Lit bonfires whose clearing can reach within margin blocks of the chunk's columns. */
     public static List<Bonfire> litReaching(List<Bonfire> all, ChunkPos cp, double margin) {
         List<Bonfire> out = new ArrayList<>();
         double lo = REACH + margin;
